@@ -1,6 +1,6 @@
 <h2 align="center">ZR.Admin.NET 企业级后台管理系统</h2>
 <h4 align="center">基于 .NET 10 + SqlSugar + Vue 3 的前后端分离、跨平台通用权限管理框架（RBAC）</h4>
-<h5 align="center">SaaS 多租户 · 双因子与登录安全 · 第三方授权登录 · 可视化工作流 · 一键代码生成 · 任务调度 · 缓存与实时通知 · 限流与数据权限 · 动态国际化 · AI 助手</h5>
+<h5 align="center">SaaS 多租户 · 双因子与登录安全 · 第三方授权登录与 SSO 单点登录 · 可视化工作流 · 一键代码生成 · 任务调度 · 缓存与实时通知 · 限流与数据权限 · 动态国际化 · AI 助手与知识库</h5>
 
 <!-- <p align="center">
 	<a href="https://gitee.com/izory/ZrAdminNetCore"><img src="https://gitee.com/izory/ZrAdminNetCore/badge/star.svg?theme=dark"></a>
@@ -13,7 +13,7 @@
 
 [![stars](https://gitee.com/izory/ZrAdminNetCore/badge/star.svg?theme=dark)](https://gitee.com/izory/ZrAdminNetCore)
 [![fork](https://gitee.com//izory/ZrAdminNetCore/badge/fork.svg?theme=dark)](https://gitee.com/izory/ZrAdminNetCore/members)
-[![更新日志](https://img.shields.io/badge/更新日志-20261022-yellow)](http://www.izhaorui.cn/doc/changelog.html)
+[![更新日志](https://img.shields.io/badge/更新日志-20261119-yellow)](http://www.izhaorui.cn/doc/changelog.html)
 
 [![GitHub license](https://img.shields.io/github/license/izhaorui/ZrAdmin.NET)](https://github.com/izhaorui/ZrAdmin.NET/blob/main/LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/izhaorui/ZrAdmin.NET?style=social)](https://github.com/izhaorui/ZrAdmin.NET/stargazers)
@@ -101,6 +101,7 @@ Vue 版前端技术栈 ：vue3 采用 Vite + Pinia + Element Plus，vue2 采用 
 - 定时计划任务：Quartz.Net 组件，支持执行程序集或者 http 网络请求
 - 安全支持：过滤器(数据权限过滤)、Sql 注入、请求伪造、TOTP 双因子、登录设备登记与异常提醒、登录失败锁定、存量令牌的用户/租户状态复核
 - 三方登录：独立 `ZR.OAuth` 适配层，标准 OAuth2 渠道（GitHub/Gitee/GitLab/微信开放平台/公众号/企业微信/QQ/微博/抖音/微软/谷歌/领英/百度/华为）走 CollectiveOAuth，微信小程序走 code2session；PC 跳转与 App/小程序 code 登录、账号绑定，默认只绑定不建号；state 一次性消费、登录与绑定场景隔离、租户取自 state，匿名入口有端点级限流
+- 单点登录（SSO）：`sys_sso_app` 应用接入 + 授权码模式，外部系统用一次性授权码（60 秒、绑定应用与用户）换取用户基本信息，回调地址精确白名单、返回字段按应用授权，且不签发可调用后台接口的令牌
 - 日志管理：NLog、登录日志、操作日志、定时任务日志
 - 工具类：验证码、丰富公共功能
 - 接口限流：支持接口限流，避免恶意请求导致服务层压力过大
@@ -111,7 +112,7 @@ Vue 版前端技术栈 ：vue3 采用 Vite + Pinia + Element Plus，vue2 采用 
 - 缓存数据：内置内存缓存和 `Redis`，并提供 `ICache` 统一抽象（原子自增 / 原子增减 / `TrySet`），限流、下单幂等、AI 额度等跨实例场景共用
 - signalR：使用 `signalr` 管理用户在线状态
 - 工作流：内置审批流（WorkFlow）模块，覆盖「流程定义 → 发起申请 → 节点审批 → 记录追踪」全链路。
-- 对象存储：本地上传 / 阿里云 OSS / S3 兼容存储（RustFS、MinIO、Ceph RGW、Cloudflare R2、Backblaze B2、AWS S3），默认存储类型可配置
+- 对象存储：本地上传 / 阿里云 OSS / S3 兼容存储（RustFS、MinIO、Ceph RGW、Cloudflare R2、Backblaze B2、AWS S3），默认存储类型可配置；
 - 支付：独立 `ZR.Payment` 模块封装微信支付 V3（H5 / 小程序 JSAPI / App），支持开发期模拟支付，支付宝为预留枚举
 - 公网宿主：`ZR.Front.WebApi` 只注册带 `[PublicApi]` 标记的接口，后台管理接口在该宿主上一律不可达
 - 全文检索：文章正文与商城商品名支持全文索引，索引未就绪时自动退化为 `LIKE`，不因部署缺失导致搜索不可用
@@ -131,8 +132,8 @@ Vue 版前端技术栈 ：vue3 采用 Vite + Pinia + Element Plus，vue2 采用 
 11. 在线构建器：拖动表单元素生成相应的 VUE 代码(仅支持 vue2)。
 12. 任务系统：基于 `Quartz.NET`，可以在线（添加、修改、删除、手动执行）任务调度包含执行结果日志；支持程序集 / HTTP 任务、按租户分发，SQL 类任务经 `SqlTaskGuard` 护栏校验（禁多语句、DDL、系统存储过程与无 WHERE 的全表更新/删除）。
 13. 文章管理：可以写文章记录。
-14. 代码生成：可以一键生成前后端代码(.cs、.vue、.js、.sql、uniapp 等)支持下载，自定义配置前端展示控件、让开发更快捷高效。
-15. 参数管理：对系统动态配置常用参数。
+14. 代码生成：可以一键生成前后端代码(.cs、.vue、.js、.sql、uniapp 等)支持下载，自定义配置前端展示控件、让开发更快捷高效；支持整表 AI 推断表级配置（建议不落库，采纳时服务端重新校验）与生成契约导出。
+15. 参数管理：对系统动态配置常用参数，支持批量更新。
 16. 发送邮件：可以对多个用户进行发送邮件。
 17. 文件管理：可以进行上传文件管理，支持上传到本地、阿里云 OSS、S3 兼容对象存储，默认存储类型可配置。
 18. 通知管理：系统通知公告信息发布维护，使用 signalr 实现对用户实时通知。
@@ -151,6 +152,8 @@ Vue 版前端技术栈 ：vue3 采用 Vite + Pinia + Element Plus，vue2 采用 
 31. 登录安全：登录设备登记与逐台移除、新设备登录提醒（站内信 + 邮件）、双因子连续失败告警、登录失败锁定与解锁提醒、改密后清空全部设备信任。
 32. 对象存储：除本地与阿里云 OSS 外新增 S3 兼容存储接入，上传按 `storeType` 路由，可通过 `Upload:defaultStoreType` 统一指定默认存储。
 33. 全文检索：文章正文与商城商品名支持全文检索，自动探测索引是否就绪并按需回退。
+34. 单点登录（SSO）：应用管理 + 授权码模式，外部系统用一次性授权码换取用户基本信息，回调地址精确白名单、字段按应用授权，不签发后台接口令牌。
+35. 上传安全：单文件大小限制、扩展名白名单、文件头魔数校验，阻断路径穿越与扩展名绕过。
 
 ## 🏢 SaaS 多租户
 
@@ -168,6 +171,7 @@ Vue 版前端技术栈 ：vue3 采用 Vite + Pinia + Element Plus，vue2 采用 
 | 用户配额 | 按套餐限制租户用户数上限，新增/导入用户自动校验 |
 | 到期管理 | 自动到期校验、到期提醒，支持批量查询即将到期租户 |
 | 平台菜单隔离 | 平台专属菜单（租户管理、菜单管理等）仅主租户可见，双重防护 |
+| 缓存隔离 | `WithCache` 缓存键自动追加「库 + 租户」作用域（`TenantScopedCache`），不同租户库与主库共享表不会读到彼此数据，按表清理仍可跨租户失效 |
 
 ## 🔐 登录与账号安全
 
@@ -216,7 +220,8 @@ Vue 版前端技术栈 ：vue3 采用 Vite + Pinia + Element Plus，vue2 采用 
 - **超时自动处理**：节点可配置超时时长与超时动作（自动通过 / 自动驳回 / 转交指定人），由定时任务按租户周期扫描超时待办并自动处置，全程留痕与通知；超时窗口按受理人起算，依次审批轮转、转办、改派、加签后重新计时。
 - **Webhook 集成**：节点进出事件在业务事务内写 Outbox，由独立投递任务回调外部系统，失败指数退避重试、超限进入死信，可查投递状态、重试次数与最近错误。
 - **性能与并发**：热查询补充索引，超时扫描分批读取，单节点完成判定按需查询，避免大流程下的全表扫描与重复计算。
-- **软删除与防呆**：删除流程定义时保留全部历史数据（节点/实例/任务/记录），且存在审批中或撤回中实例时拒绝删除，保障数据可追溯。
+- **数据鉴权**：流程实例详情与审批记录按参与人校验，非参与人不可查看他人实例与审批内容，管理员越权查看亦按角色校验。
+- **软删除与防呆**：删除流程定义时保留全部历史数据（节点/实例/任务/记录），且存在审批中或撤回中实例时拒绝删除，保障数据可追溯；修复流程回退后终态残留与 Webhook 超时重领。
 - **多端协同**：配套独立的移动端工作流工作台菜单，按权限过滤展示，随时随地发起与审批。
 
 更多说明见[官方文档](http://www.izhaorui.cn/doc)。
@@ -232,13 +237,17 @@ Vue 版前端技术栈 ：vue3 采用 Vite + Pinia + Element Plus，vue2 采用 
 | 办公助手 | 多轮会话、SSE 流式、停止生成、自动标题、按登录用户隔离；有图走视觉（最多 4 张）、无图走工具编排 |
 | 助手工具 | 日程查询 / 日程解析草稿 / 周报草稿；登录安全分析、操作健康分析；工作流待办；预注册图表查询；失败会提示并再给一轮纠错 |
 | 发图看图 | 上传或粘贴图片；本机/内网文件转 data URI 并发模型前压缩；看图 token 落库；工作流审批建议 / 风险预判也可带图片附件 |
-| 业务页 AI | 多语言翻译、Cron 生成、代码生成列推断、登录/操作日志分析（各页独立按钮权限） |
+| 业务页 AI | 多语言翻译、Cron 生成、代码生成整表推断与「生成契约」导出、登录/操作日志分析（各页独立按钮权限） |
 | 工作流 AI | 自然语言生成流程、审批建议、流程体检、意图填单、实例摘要、风险预判、审批记录摘要 |
 | 图表管道 | 白名单数据集（禁止 NL2SQL）：每日登录数、登录地域、操作日志多维统计；对话内组装折线/柱状/饼图，结果可导出 Excel |
-| 治理与成本 | 多级策略（user > role > tenant > global）、模型价格、用量统计/导出、配置检查（含 `VisionModel` 名）、Provider 探活；助手头栏展示 Token 与金额额度 |
-| 调用稳定性 | 自动重试与统一异常体系、AI 调用审计日志；SSE 流式按「空闲超时 + 总时长硬上限」终止，429 按 `Retry-After` 退避并透出治理拒绝原因 |
-| 并发与配额 | 并发数与在途额度改用 `CacheStore` 跨实例原子计数，多节点部署下额度不被放大，异常残留计数自动回收 |
-| 上下文与工具 | 历史滑窗摘要压缩、工具并行调用、工具 Provider 注册（内置工具即插即用）、管理端工具目录、空态示例问句由后端下发、图表结果缓存 |
+| 知识库 | 插件化检索渠道（`generic` 自建 HTTP / `dify` 数据集），`KnowledgeBases` 多库注册与默认库，模型按库调用 `search_knowledge`；检索审计 `ai_knowledge_query_log`（命中数 / 耗时 / 错误分类）与按库统计 |
+| 配置中心 | `ai_config` / `ai_provider` 落库管理，读写按环境隔离，密钥加密且页面只回显掩码；配置生效来源诊断、启动自检与运行时缓存刷新 |
+| 工具审计 | `ai_tool_call_log` 记录每次工具调用，执行期工具级鉴权，治理页可查调用明细 |
+| 交互反馈 | 工具执行进度逐条推送；回答支持点赞 / 点踩并落库 |
+| 治理与成本 | 多级策略（user > role > tenant > global）、模型价格、用量统计/导出、配置检查（含 `VisionModel` 名）、Provider 探活，治理菜单独立成页；助手头栏展示 Token 与金额额度；失败调用仅按输入估值计费 |
+| 调用稳定性 | 自动重试（总时间预算收敛）与统一异常体系、AI 调用审计日志；SSE 流式按「空闲超时 + 总时长硬上限」终止且单次解析，429 按 `Retry-After` 退避并透出治理拒绝原因 |
+| 并发与配额 | 并发数与在途额度改用 `CacheStore` 跨实例原子计数，多节点部署下额度不被放大，异常残留计数自动回收；治理额度合并查询（去掉预查） |
+| 上下文与工具 | 历史滑窗摘要压缩（水位线增量，级联覆盖全部历史，不再每轮全量重算）、工具并行调用、工具 Provider 注册（内置工具即插即用）、管理端工具目录、空态示例问句由后端下发、图表结果缓存 |
 | 模型接入 | OpenAI 兼容协议：`openai` / `deepseek` / `qwen` / `ollama`；供应商分项可配文本 `Model` 与 `VisionModel`，渠道差异收敛为能力表，新增供应商无需改客户端 |
 
 ## 🛒 商城模块
@@ -313,6 +322,7 @@ Vue 版前端技术栈 ：vue3 采用 Vite + Pinia + Element Plus，vue2 采用 
 ├─ZR.Mall                   ->[商城后端]：商城相关的后端代码。
 ├─ZR.Workflow               ->[工作流后端]：工作流相关的后端代码。
 ├─ZR.OAuth                  ->[第三方授权适配层]：统一 Provider 抽象与渠道适配（标准 OAuth2 走 CollectiveOAuth、微信小程序走 code2session），只负责拿到可信第三方身份，建号与签发 token 仍在 ServiceCore。
+├─ZR.AiKnowledge            ->[外部知识库插件]：知识库检索渠道（generic HTTP / dify 数据集）、多库注册与检索审计。
 ├─ZR.Oss                    ->[对象存储后端]：阿里云 OSS 与 S3 兼容存储的具体实现（接口留在 Infrastructure）。
 ├─ZR.Payment                ->[支付后端]：微信支付 V3 网关与配置（回调接口留在 Infrastructure）。
 ├─ZR.Vue               		->[前端UI]：vue2.0版本UI层(已经不再更新推荐使用vue3)。
@@ -386,34 +396,6 @@ Vue 版前端技术栈 ：vue3 采用 Vite + Pinia + Element Plus，vue2 采用 
 		<td><img src="https://gitee.com/izory/ZrAdminNetCore/raw/master/document/images/ai1.png"/></td>
 		<td><img src="https://gitee.com/izory/ZrAdminNetCore/raw/master/document/images/ai2.png"/></td>
 	</tr>
-</table>
-
-## 📱 移动端(vue2)
-
-<table>
-    <tr>
-        <td><img src="https://gitee.com/izory/ZrAdminNetCore/raw/master/document/images/a1.png"/></td>
-        <td><img src="https://gitee.com/izory/ZrAdminNetCore/raw/master/document/images/a2.png"/></td>
-    </tr>
-    <tr>
-        <td><img src="https://gitee.com/izory/ZrAdminNetCore/raw/master/document/images/a8.png"/></td>
-        <td><img src="https://gitee.com/izory/ZrAdminNetCore/raw/master/document/images/a4.png"/></td>
-    </tr>
-    <tr>
-        <td><img src="https://gitee.com/izory/ZrAdminNetCore/raw/master/document/images/a5.png"/></td>
-        <td><img src="https://gitee.com/izory/ZrAdminNetCore/raw/master/document/images/a6.png"/></td>
-    </tr>
-		<tr>
-        <td><img src="https://gitee.com/izory/ZrAdminNetCore/raw/master/document/images/a7.png"/></td>
-        <td><img src="https://gitee.com/izory/ZrAdminNetCore/raw/master/document/images/a9.png"/></td>
-    </tr>
-		<tr>
-        <td><img src="https://gitee.com/izory/ZrAdminNetCore/raw/master/document/images/a10.png"/></td>
-		<td><img src="https://gitee.com/izory/ZrAdminNetCore/raw/master/document/images/a11.png"/></td>
-    </tr>
-		<tr>
-        <td><img src="https://gitee.com/izory/ZrAdminNetCore/raw/master/document/images/a12.png"/></td>
-    </tr>
 </table>
 
 ## 📱 移动端(vue3)
