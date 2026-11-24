@@ -1527,6 +1527,20 @@ namespace ZR.Workflow.Service
             Context.Updateable(instance).UpdateColumns(i => new { i.CurrentNodeId }).ExecuteCommand();
 
             var approvers = ResolveApprovers(node, formValues, instance.ApplyUserId);
+            if (approvers.Count > 0 && node.SkipDuplicateMode > 0)
+            {
+                var kept = FilterDuplicateApprovers(instance, node, approvers);
+                if (kept.Count == 0)
+                {
+                    logger.Info($"审批人去重跳过：InstanceId={instance.InstanceId} Node={node.NodeName}({node.NodeId}) 全部审批人命中去重规则 → 自动通过");
+                    CreateAutoSkipTask(instance, node, "审批人为发起人或已审批过，节点自动跳过");
+                    RemoveActiveNodeId(instance, node.NodeId);
+                    SyncActiveNodeId(instance);
+                    ArriveOrComplete(instance, ResolveNextNode(node, topo, formValues), topo, formValues, depth + 1);
+                    return;
+                }
+                approvers = kept;
+            }
             if (approvers.Count == 0)
             {
                 // 审批人为空：按节点配置的兜底策略处理，避免流程卡死在无待办的节点上。

@@ -356,6 +356,7 @@ namespace ZR.Workflow.Service
                 TimeoutHours = src.TimeoutHours,
                 TimeoutAction = src.TimeoutAction,
                 TimeoutTransferUserId = src.TimeoutTransferUserId,
+                SkipDuplicateMode = src.SkipDuplicateMode,
                 FieldPermission = src.FieldPermission,
                 Create_by = userName,
                 Create_time = DateTime.Now

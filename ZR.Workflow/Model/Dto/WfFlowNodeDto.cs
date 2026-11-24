@@ -86,5 +86,8 @@ namespace ZR.Workflow.Model.Dto
 
         /// <summary>超时转交目标用户（TimeoutAction=3 时生效）userId；为空则退化为自动通过。</summary>
         public long? TimeoutTransferUserId { get; set; }
+
+        /// <summary>审批人去重模式（WfSkipDuplicateMode 位标志）：0=不去重；1=发起人自动跳过；2=已审批过自动跳过；3=两者</summary>
+        public int SkipDuplicateMode { get; set; } = 0;
     }
 }

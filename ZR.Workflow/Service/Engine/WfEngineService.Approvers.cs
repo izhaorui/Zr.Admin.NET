@@ -204,6 +204,32 @@ namespace ZR.Workflow.Service
             => new(instance.ApplyUserId ?? 0, instance.ApplyUser, instance.ApplyNickName);
 
         /// <summary>
+        /// 按节点 SkipDuplicateMode 去除重复审批人：发起人自审 / 本轮（最近一次提交或重新提交之后）已审批通过的人。
+        /// </summary>
+        private List<ResolvedApprover> FilterDuplicateApprovers(WfFlowInstance instance, WfFlowNode node, List<ResolvedApprover> approvers)
+        {
+            var mode = (WfSkipDuplicateMode)node.SkipDuplicateMode;
+            var excluded = new HashSet<long>();
+            if (mode.HasFlag(WfSkipDuplicateMode.Applicant) && instance.ApplyUserId > 0)
+                excluded.Add(instance.ApplyUserId.Value);
+            if (mode.HasFlag(WfSkipDuplicateMode.Approved))
+            {
+                var submitActions = new[] { (int)WfAction.Submit, (int)WfAction.Resubmit };
+                var lastSubmitRecordId = Context.Queryable<WfFlowRecord>()
+                    .Where(r => r.InstanceId == instance.InstanceId && submitActions.Contains(r.Action))
+                    .Max(r => (long?)r.RecordId) ?? 0;
+                var ids = approvers.Select(a => a.UserId).ToList();
+                var approvedIds = Context.Queryable<WfFlowRecord>()
+                    .Where(r => r.InstanceId == instance.InstanceId && r.Action == (int)WfAction.Approve
+                        && r.RecordId > lastSubmitRecordId && r.OperatorId != null && ids.Contains(r.OperatorId.Value))
+                    .Select(r => r.OperatorId.Value)
+                    .ToList();
+                foreach (var id in approvedIds) excluded.Add(id);
+            }
+            return excluded.Count == 0 ? approvers : approvers.Where(a => !excluded.Contains(a.UserId)).ToList();
+        }
+
+        /// <summary>
         /// 批量创建任务（待办/抄送），替代逐条 ExecuteCommand 以减少数据库往返
         /// </summary>
         private void BatchCreateTasks(long instanceId, long nodeId, string nodeName, List<ResolvedApprover> assignees, int status, string createBy, DateTime? createTime = null, bool sequential = false, DateTime? deadlineTime = null)
@@ -227,7 +253,44 @@ namespace ZR.Workflow.Service
                 Create_time = now,
                 Create_by = createBy
             }).ToList();
+            if (status == (int)WfTaskStatus.Pending) ApplyUserAgents(instanceId, tasks, now);
             Context.Insertable(tasks).ExecuteCommand();
+        }
+
+        /// <summary>
+        /// 审批代理：被代理人在生效期内，其待办自动写入 DelegateId/DelegateName（任务仍归属原审批人，代理人代审）。
+        /// 复用委托代审机制；已设置委托、代理人即审批人本人的任务不处理。
+        /// </summary>
+        private void ApplyUserAgents(long instanceId, List<WfFlowTask> tasks, DateTime now)
+        {
+            var userIds = tasks.Where(t => t.AssigneeId.HasValue && t.DelegateId == null)
+                .Select(t => t.AssigneeId.Value).Distinct().ToList();
+            if (userIds.Count == 0) return;
+            var agents = Context.Queryable<WfUserAgent>()
+                .Where(a => a.Status == 1 && a.StartTime <= now && a.EndTime >= now && userIds.Contains(a.UserId))
+                .ToList();
+            if (agents.Count == 0) return;
+
+            string flowCode = null;
+            if (agents.Any(a => !string.IsNullOrEmpty(a.FlowCode)))
+            {
+                flowCode = Context.Queryable<WfFlowInstance>()
+                    .InnerJoin<WfFlowDefinition>((i, d) => i.FlowId == d.FlowId)
+                    .Where((i, d) => i.InstanceId == instanceId)
+                    .Select((i, d) => d.FlowCode)
+                    .First();
+            }
+
+            foreach (var task in tasks)
+            {
+                if (!task.AssigneeId.HasValue || task.DelegateId != null) continue;
+                // 流程范围限定的代理优先于全局代理
+                var agent = agents.Where(a => a.UserId == task.AssigneeId.Value && !string.IsNullOrEmpty(a.FlowCode) && a.FlowCode == flowCode).FirstOrDefault()
+                    ?? agents.FirstOrDefault(a => a.UserId == task.AssigneeId.Value && string.IsNullOrEmpty(a.FlowCode));
+                if (agent == null || agent.AgentUserId == task.AssigneeId.Value) continue;
+                task.DelegateId = agent.AgentUserId;
+                task.DelegateName = agent.AgentUserName;
+            }
         }
 
         /// <summary>

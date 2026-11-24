@@ -177,5 +177,12 @@ namespace ZR.Workflow.Model
         /// </summary>
         [SugarColumn(IsNullable = true)]
         public long? TimeoutTransferUserId { get; set; }
+
+        /// <summary>
+        /// 审批人去重模式（位标志，对应 WfSkipDuplicateMode）：0=不去重（默认）；1=审批人为发起人时跳过；
+        /// 2=审批人在本轮流程中已审批通过时跳过；3=两者均生效。全部审批人被去除时节点自动跳过。
+        /// </summary>
+        [SugarColumn(DefaultValue = "0")]
+        public int SkipDuplicateMode { get; set; } = 0;
     }
 }
