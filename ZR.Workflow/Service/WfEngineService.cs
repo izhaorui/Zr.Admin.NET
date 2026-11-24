@@ -412,7 +412,7 @@ namespace ZR.Workflow.Service
                 throw new CustomException("当前状态不可重新提交");
 
             var op = LoadUser(operatorId);
-            var (def, topo, firstNode) = PrepareStartFlow(instance);
+            var (def, topo, firstNode) = PrepareStartFlow(instance, formContent);
             logger.Info($"发起申请：FlowId={instance.FlowId} Title={instance.Title} 首节点={firstNode?.NodeName}({firstNode?.NodeId})");
 
             RunInTx(() =>
@@ -1128,7 +1128,7 @@ namespace ZR.Workflow.Service
         /// Start / Resubmit 共同的 pre-flight：取定义、校验、构建静态拓扑、取首节点。
         /// 调用方在事务体内完成各自的 Insert / Update 持久化差异。
         /// </summary>
-        private (WfFlowDefinition def, WorkflowTopology topo, WfFlowNode firstNode) PrepareStartFlow(WfFlowInstance instance)
+        private (WfFlowDefinition def, WorkflowTopology topo, WfFlowNode firstNode) PrepareStartFlow(WfFlowInstance instance, string formContentOverride = null)
         {
             var def = LoadActivatableDefinition(instance.FlowId);
             if (string.IsNullOrEmpty(instance.FlowName)) instance.FlowName = def.FlowName;
@@ -1137,6 +1137,11 @@ namespace ZR.Workflow.Service
             // 若这里沿用 IsAuditableNode（只认 Audit/Cc），会直接跳过网关落到 NodeOrder 上的第一个审批节点，
             // 导致分支条件从未被评估、始终走"第一条分支"。ArriveNode 内部会对 Condition/ParallelFork 做透传处理。
             var firstNode = topo.OrderedNodes.FirstOrDefault(n => WfFormValueHelper.IsAuditableNode(n.NodeType) || n.NodeType == (int)WfNodeType.Condition || n.NodeType == (int)WfNodeType.ParallelFork);
+
+            // 发起前预检（结构体检 + 结合本次表单值推演分支死路），在事务外执行，错误直接抛给调用方。
+            // 重新提交时表单即将被新内容覆盖，必须用新表单预检，不能用库里仍在生效的旧表单。
+            PrecheckBeforeStart(def, topo, formContentOverride ?? instance.FormContent, instance.ApplyUserId);
+
             return (def, topo, firstNode);
         }
 

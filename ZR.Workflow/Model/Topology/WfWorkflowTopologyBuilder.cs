@@ -136,7 +136,8 @@ namespace ZR.Workflow.Model.Topology
                 joinInBranches,
                 forkMemberLinks,
                 groupExits,
-                nodeList);
+                nodeList,
+                linkList);
         }
 
         /// <summary>

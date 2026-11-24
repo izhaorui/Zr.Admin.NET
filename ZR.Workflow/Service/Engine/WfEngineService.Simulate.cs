@@ -26,6 +26,16 @@ namespace ZR.Workflow.Service
                 ?? throw new CustomException("流程定义不存在");
             var topo = LoadTopology(input.FlowId);
             var formValues = Engine.WfFormValueHelper.ParseObject(input.FormContent);
+            return SimulateCore(def, topo, formValues, input.ApplyUserId, input.AssumeApprove);
+        }
+
+        /// <summary>
+        /// 推演核心：接受已加载的定义 / 拓扑 / 表单值，供 <see cref="Simulate"/> 与发起前预检共用，
+        /// 避免同一请求内重复查定义与拓扑。除入参外不落库、不改状态。
+        /// </summary>
+        private WfSimulationResultDto SimulateCore(WfFlowDefinition def, WorkflowTopology topo,
+            Dictionary<string, string> formValues, long? applyUserId, bool assumeApprove)
+        {
             var result = new WfSimulationResultDto { FlowId = def.FlowId, FlowName = def.FlowName };
 
             // 首节点口径与 Start 一致：网关可作为首节点（发起后立即分流/分叉）
@@ -33,7 +43,9 @@ namespace ZR.Workflow.Service
                 || n.NodeType == (int)WfNodeType.Condition || n.NodeType == (int)WfNodeType.ParallelFork);
             if (first == null)
             {
-                result.Warnings.Add("流程未配置有效节点（审批/抄送/条件网关/并行分叉）");
+                const string msg = "流程未配置有效节点（审批/抄送/条件网关/并行分叉），发起后会直接结束";
+                result.Warnings.Add(msg);
+                result.DeadEnds.Add(msg);
                 result.Outcome = "terminated";
                 return result;
             }
@@ -41,7 +53,7 @@ namespace ZR.Workflow.Service
             var joinedOnce = new HashSet<long>();
             // blockedNodes：条件排他选路后，未选中的分支列头加入黑名单，防止存量错连（如 5→6）串进兄弟支
             var blockedNodes = new HashSet<long>();
-            result.Outcome = SimulateWalk(first, topo, formValues, input.ApplyUserId, input.AssumeApprove, null, result, joinedOnce, blockedNodes, null, 0);
+            result.Outcome = SimulateWalk(first, topo, formValues, applyUserId, assumeApprove, null, result, joinedOnce, blockedNodes, null, 0);
             return result;
         }
 
@@ -60,7 +72,7 @@ namespace ZR.Workflow.Service
             if (blockedNodes != null && blockedNodes.Contains(node.NodeId)) return "completed";
             if (depth > MaxSimulateDepth || result.Steps.Count > MaxSimulateSteps)
             {
-                result.Warnings.Add($"节点「{node.NodeName}」之后推演深度/步数超过上限，疑似流程存在连线环路，已终止推演");
+                AddDeadEnd(result, $"节点「{node.NodeName}」之后推演深度/步数超过上限，疑似流程存在连线环路，已终止推演");
                 return "terminated";
             }
 
@@ -73,7 +85,7 @@ namespace ZR.Workflow.Service
                     var outLinks = topo.GetOutLinks(node.NodeId);
                     if (outLinks.Count == 0)
                     {
-                        result.Warnings.Add($"条件网关「{node.NodeName}」未配置任何出边，流程将在此卡死");
+                        AddDeadEnd(result, $"条件网关「{node.NodeName}」未配置任何出边，流程将在此卡死");
                         AddSimStep(result, node, branch, "无出边终止", prevNodeId: prevNodeId);
                         return "terminated";
                     }
@@ -129,7 +141,7 @@ namespace ZR.Workflow.Service
                     {
                         AddSimStep(result, node, branch, "条件选路", prevNodeId: prevNodeId,
                             note: string.Join("，", notes) + "，无命中且无默认分支");
-                        result.Warnings.Add($"条件网关「{node.NodeName}」所有条件均不满足且未配置默认分支，流程将无法流转");
+                        AddDeadEnd(result, $"条件网关「{node.NodeName}」所有条件均不满足且未配置默认分支，流程将无法流转");
                         return "terminated";
                     }
 
@@ -153,7 +165,11 @@ namespace ZR.Workflow.Service
                     AddSimStep(result, node, branch, targets.Count > 0 ? $"并行分叉（{targets.Count} 条分支）" : "无出边终止",
                         prevNodeId: prevNodeId,
                         note: targets.Count > 0 ? string.Join("、", targets.Select(t => t.NodeName)) : "分叉网关无可用出边，流程将在此卡死");
-                    if (targets.Count == 0) return "terminated";
+                    if (targets.Count == 0)
+                    {
+                        AddDeadEnd(result, $"并行分叉「{node.NodeName}」无可用出边（条件均不满足或条件配置错误），流程将在此卡死");
+                        return "terminated";
+                    }
                     foreach (var t in targets)
                         SimulateWalk(t, topo, formValues, applyUserId, assumeApprove, branch, result, joinedOnce, blockedNodes, node.NodeId, depth + 1);
                     return "completed";
@@ -207,7 +223,7 @@ namespace ZR.Workflow.Service
                 var exits = ResolveParallelGroupExit(node.ParallelGroup, topo);
                 if (exits.Count == 0)
                 {
-                    result.Warnings.Add($"并行分组 {node.ParallelGroup} 未配置指向组外的汇聚出口，流程将在此卡死");
+                    AddDeadEnd(result, $"并行分组 {node.ParallelGroup} 未配置指向组外的汇聚出口，流程将在此卡死");
                     AddSimStep(result, node, branch, "无出边终止", prevNodeId: prevNodeId);
                     return "terminated";
                 }
@@ -304,7 +320,7 @@ namespace ZR.Workflow.Service
             }
             catch (Exception ex)
             {
-                result.Warnings.Add($"节点「{current.NodeName}」后续选路失败：{ex.Message}");
+                AddDeadEnd(result, $"节点「{current.NodeName}」后续选路失败，运行时将抛错中断：{ex.Message}");
                 AddSimStep(result, current, branch, "无出边终止", prevNodeId: prevNodeId, note: "后续选路失败，流程将在此卡死");
                 return null;
             }
@@ -371,6 +387,16 @@ namespace ZR.Workflow.Service
         private static string JoinNicks(List<ResolvedApprover> approvers)
             => string.Join("、", approvers.Select(a => a.NickName));
 
+        /// <summary>
+        /// 记录阻断级死路：既进 <see cref="WfSimulationResultDto.Warnings"/> 供模拟接口展示，
+        /// 又进 <see cref="WfSimulationResultDto.DeadEnds"/> 供发起前预检直接阻断。
+        /// </summary>
+        private static void AddDeadEnd(WfSimulationResultDto result, string message)
+        {
+            result.Warnings.Add(message);
+            result.DeadEnds.Add(message);
+        }
+
         private static string DescribeSignType(WfFlowNode node)
         {
             // 节点级策略组合展示：会签模型 + 否决模式（一票否决/比例容忍）+ 意见必填
@@ -392,6 +418,50 @@ namespace ZR.Workflow.Service
                 _ => string.Empty,
             };
             return sign + opinion;
+        }
+
+        #endregion
+
+        #region 发起前预检
+
+        /// <summary>
+        /// 发起 / 重新提交前的自动化预检（纯只读，不落库、不改流程状态）：
+        /// 1. 结构体检（复用 <see cref="WfFlowGraphChecker"/>）：断链、网关无出口、条件配置错误等
+        ///    <c>error</c> 直接阻断，避免发起后必然卡死或漏审；<c>warning</c> 只记日志（与发布口径一致）。
+        /// 2. 结合本次表单值的分支选路推演（复用 <see cref="SimulateCore"/>，假设后续审批全部通过）：
+        ///    本次表单在某条件网关无命中又无默认分支、并行分叉无可用分支、并行分组无组外出口、
+        ///    疑似环超限时直接阻断，避免发起后流程立即结束或停在走不通的分支上。
+        ///
+        /// 说明：推演会顺带解析审批人（与真正发起同一套 Resolver），但复用调用方已加载的定义与拓扑，
+        /// 不额外查节点 / 连线；审批人解析失败只作告警不阻断（交由既有兜底策略处理）。
+        /// </summary>
+        private void PrecheckBeforeStart(WfFlowDefinition def, WorkflowTopology topo,
+            string formContent, long? applyUserId)
+        {
+            var formValues = Engine.WfFormValueHelper.ParseObject(formContent);
+            var check = WfFlowGraphChecker.Check(def.FlowId, def.FlowName, topo.OrderedNodes, topo.Links, def.FormItems);
+            if (!check.Pass)
+            {
+                var errors = check.Errors.Take(3).Select(e => e.Message).ToList();
+                logger.Warn($"发起前结构体检未通过：FlowId={def.FlowId} FlowName={def.FlowName} 错误数={check.Errors.Count} 错误={string.Join(" | ", errors)}");
+                throw new CustomException($"流程配置存在 {check.Errors.Count} 处错误，暂时无法发起：{string.Join("；", errors)}（请联系流程管理员在流程设计中修复并重新发布）");
+            }
+            if (check.Warnings.Count > 0)
+            {
+                logger.Warn($"发起前结构体检告警（不阻断）：FlowId={def.FlowId} FlowName={def.FlowName} 告警数={check.Warnings.Count} 告警={string.Join(" | ", check.Warnings.Take(5).Select(w => $"{w.Code}:{w.Message}"))}");
+            }
+
+            // 无分支网关的流程不可能出现"分支选路死路"，静态体检已覆盖其结构问题，直接跳过推演（避免无谓的审批人解析）
+            var hasBranch = topo.OrderedNodes.Any(n => n.NodeType == (int)WfNodeType.Condition || n.NodeType == (int)WfNodeType.ParallelFork);
+            if (!hasBranch) return;
+
+            var sim = SimulateCore(def, topo, formValues, applyUserId, assumeApprove: true);
+            if (sim.DeadEnds.Count > 0)
+            {
+                var deadEnds = sim.DeadEnds.Take(3).ToList();
+                logger.Warn($"发起前分支预检发现死路：FlowId={def.FlowId} FlowName={def.FlowName} 死路数={sim.DeadEnds.Count} 详情={string.Join(" | ", deadEnds)}");
+                throw new CustomException($"流程分支存在死路，暂时无法发起：{string.Join("；", deadEnds)}（请为相关条件网关补默认分支或调整分支条件后重新发布）");
+            }
         }
 
         #endregion

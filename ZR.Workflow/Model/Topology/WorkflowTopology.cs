@@ -81,6 +81,12 @@ namespace ZR.Workflow.Model.Topology
         /// <summary>按 NodeOrder 升序的节点全集（保留给首节点查找与展示排序）</summary>
         public IReadOnlyList<WfFlowNode> OrderedNodes { get; }
 
+        /// <summary>
+        /// 原始连线集合（按 Sort 升序）。供只读分析（如发起前静态体检）复用同一份 Definition 数据，
+        /// 避免为体检再查一次 wf_node_link；引擎流转请用 <see cref="NextOf"/> 的预解析视图。
+        /// </summary>
+        public IReadOnlyList<WfNodeLink> Links { get; }
+
         public WorkflowTopology(
             IReadOnlyDictionary<long, WfFlowNode> nodeById,
             IReadOnlyDictionary<long, IReadOnlyList<ResolvedOutLink>> nextOf,
@@ -91,7 +97,8 @@ namespace ZR.Workflow.Model.Topology
             IReadOnlyDictionary<long, IReadOnlyList<WfFlowNode>> joinInBranches,
             IReadOnlyDictionary<long, IReadOnlyDictionary<long, ResolvedOutLink>> forkMemberLinks,
             IReadOnlyDictionary<int, IReadOnlyList<WfFlowNode>> groupExits,
-            IReadOnlyList<WfFlowNode> orderedNodes)
+            IReadOnlyList<WfFlowNode> orderedNodes,
+            IReadOnlyList<WfNodeLink> links)
         {
             NodeById = nodeById;
             NextOf = nextOf;
@@ -103,6 +110,7 @@ namespace ZR.Workflow.Model.Topology
             ForkMemberLinks = forkMemberLinks;
             GroupExits = groupExits;
             OrderedNodes = orderedNodes;
+            Links = links ?? Array.Empty<WfNodeLink>();
         }
 
         /// <summary>按 nodeId 取节点，不存在返回 null。</summary>

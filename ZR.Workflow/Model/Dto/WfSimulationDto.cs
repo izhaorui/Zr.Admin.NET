@@ -69,6 +69,13 @@ namespace ZR.Workflow.Model.Dto
         /// <summary>推演发现的配置问题（审批人为空/条件求值失败/无默认分支/疑似环等），发布前应逐项消除</summary>
         public List<string> Warnings { get; set; } = new List<string>();
 
+        /// <summary>
+        /// 阻断级死路：按本次表单值推演时，分支走到"必然卡死/直接结束"的位置
+        /// （条件网关无出边、条件全不满足且无默认分支、并行分叉无可用出边、并行分组无组外出口、疑似环超限）。
+        /// 与 <see cref="Warnings"/> 的区别：Warning 仅供参考，DeadEnd 会在发起流程前直接阻断。
+        /// </summary>
+        public List<string> DeadEnds { get; set; } = new List<string>();
+
         /// <summary>推演结论：completed=已走到终点 / waiting=停在等待审批 / terminated=异常终止</summary>
         public string Outcome { get; set; }
     }
