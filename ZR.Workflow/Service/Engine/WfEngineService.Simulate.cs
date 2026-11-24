@@ -373,13 +373,25 @@ namespace ZR.Workflow.Service
 
         private static string DescribeSignType(WfFlowNode node)
         {
-            return ((WfSignType)node.SignType) switch
+            // 节点级策略组合展示：会签模型 + 否决模式（一票否决/比例容忍）+ 意见必填
+            var sign = ((WfSignType)node.SignType) switch
             {
                 WfSignType.And => "会签（全员通过才过）",
                 WfSignType.Sequential => "依次审批（逐人顺序审批）",
                 WfSignType.Percent => $"比例会签（通过率≥{(node.PassRatio ?? 1) * 100:0.#}%）",
                 _ => "或签（任一人通过即过）",
             };
+            if (node.VetoMode == (int)WfVetoMode.RatioTolerate && node.SignType == (int)WfSignType.Percent)
+                sign += "·比例容忍（仍可能达到通过比例的驳回票不立即否决）";
+
+            var opinion = ((WfOpinionRequire)node.OpinionRequired) switch
+            {
+                WfOpinionRequire.Approve => "·通过必填意见",
+                WfOpinionRequire.Reject => "·驳回必填意见",
+                WfOpinionRequire.Always => "·意见必填",
+                _ => string.Empty,
+            };
+            return sign + opinion;
         }
 
         #endregion

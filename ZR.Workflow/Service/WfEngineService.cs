@@ -105,6 +105,8 @@ namespace ZR.Workflow.Service
             logger.Info($"审批通过：InstanceId={instance.InstanceId} TaskId={taskId} Node={task.NodeName}({task.NodeId}) 操作人={op.NickName}({operatorId}){delegatedNote}");
 
             var node = Context.Queryable<WfFlowNode>().First(n => n.NodeId == task.NodeId);
+            // 节点级审批意见必填配置：事务前拦截，未填写时不把任务标成已处理
+            EnsureOpinionRequired(node, opinion, isApprove: true);
             var topo = LoadTopology(instance.FlowId);
             // 活动集兜底初始化：存量实例可能无 CurrentNodeIds，用 CurrentNodeId 单值补齐，避免并行汇聚判定缺失
             if (string.IsNullOrWhiteSpace(instance.CurrentNodeIds) && instance.CurrentNodeId.HasValue)
@@ -192,6 +194,8 @@ namespace ZR.Workflow.Service
             var delegatedNote = IsDelegatedOperator(task, operatorId) ? $"（代 {task.AssigneeNickName} 审批）" : "";
             logger.Info($"审批驳回：InstanceId={instance.InstanceId} TaskId={taskId} Node={task.NodeName}({task.NodeId}) 操作人={op.NickName}({operatorId}){delegatedNote}");
             var node = Context.Queryable<WfFlowNode>().First(n => n.NodeId == task.NodeId);
+            // 节点级审批意见必填配置：事务前拦截，未填写时不把任务标成已处理
+            EnsureOpinionRequired(node, opinion, isApprove: false);
             var topo = LoadTopology(instance.FlowId);
             var nodeStrategy = node == null ? WfRejectStrategy.ToApplicant : (WfRejectStrategy)node.RejectStrategy;
             // 自选策略在事务外先校验，非法选择直接失败，不把任务标成已处理
@@ -222,6 +226,15 @@ namespace ZR.Workflow.Service
                 if (rows != 1) throw new CustomException("任务已处理");
 
                 AddRecord(instance.InstanceId, taskId, task.NodeId, op, (int)WfAction.Reject, delegatedNote + opinion);
+
+                // 比例容忍（节点 VetoMode=RatioTolerate）：驳回票不立即否决节点。
+                // 只要剩余未处理审批人仍可能让节点达到 PassRatio，就记否决票并继续等待其余人；
+                // 始终达不到比例时（或节点为一票否决模式）才走下方驳回策略。
+                if (IsRejectTolerated(instance, node))
+                {
+                    logger.Info($"驳回票被比例容忍：InstanceId={instance.InstanceId} Node={node.NodeName}({node.NodeId}) 操作人={op.NickName}({operatorId}) 剩余审批人仍可能达到通过比例 → 节点继续等待");
+                    return;
+                }
 
                 NotifyUser(instance.ApplyUserId, $"【审批驳回】{instance.Title} 被 {op.NickName} 驳回{(string.IsNullOrEmpty(opinion) ? "" : "：" + opinion)}");
 
@@ -995,14 +1008,10 @@ namespace ZR.Workflow.Service
                 .ToList();
             var pending = tasks.Where(t => t.Status == (int)WfTaskStatus.Pending).ToList();
             var waiting = tasks.Where(t => t.Status == (int)WfTaskStatus.Waiting).ToList();
-            var done = tasks.Where(t => t.Status == (int)WfTaskStatus.Done).ToList();
 
-            // 或签/会签完成判定：或签任一 Done；会签需全部 Done（无剩余 Pending/Waiting）
-            bool complete;
-            if (node.SignType == (int)WfSignType.And)
-                complete = tasks.All(t => t.Status == (int)WfTaskStatus.Done || t.Status == (int)WfTaskStatus.Skipped);
-            else
-                complete = done.Count > 0 || (pending.Count == 0 && waiting.Count == 0);
+            // 完成判定与引擎其他路径保持一致：或签任一通过；会签/依次全部通过；比例会签达到 PassRatio；
+            // 驳回票(Done+Reject)不计入通过，全部被减签/跳过视为完成。
+            var complete = IsNodeComplete(new Dictionary<long, List<WfFlowTask>> { [node.NodeId] = tasks }, node);
 
             if (complete)
             {
@@ -1011,6 +1020,11 @@ namespace ZR.Workflow.Service
                 AdvanceToNext(instance, node, topo, formValues);
                 return;
             }
+
+            // 无人可审却未达通过比例（比例容忍下节点仅剩否决票，其余审批人已被减签）：
+            // 不静默推进以免绕过审批，记录告警由运维改派/终止处理
+            if (pending.Count == 0 && waiting.Count == 0)
+                logger.Warn($"节点已无人可审且未达通过比例：InstanceId={instance.InstanceId} Node={node.NodeName}({node.NodeId})，需人工改派或终止");
 
             // 依次审批：当前无 Pending 但有 Waiting → 激活首位
             if (node.SignType == (int)WfSignType.Sequential && pending.Count == 0 && waiting.Count > 0)
@@ -1804,6 +1818,9 @@ namespace ZR.Workflow.Service
         /// - Skipped     → 明确跳过 → 完成 ✅
         /// 依赖前提：并行 fork 保证组内每个"应激活"的成员都至少有一条任务（Pending 或 Skipped），
         /// 故"无 Task"只可能表示"该分支从未被 fork 激活"，绝不能视为完成，否则 Join/分组汇聚会提前放行。
+        ///
+        /// 注意：Done 但 Action=Reject 的任务是"否决票"（比例容忍 WfVetoMode.RatioTolerate 下会留存），
+        /// 不计入通过，否则会以少数通过票凑够比例提前放行。
         /// </summary>
         private bool IsNodeComplete(Dictionary<long, List<WfFlowTask>> tasksByNode, WfFlowNode node)
         {
@@ -1812,22 +1829,73 @@ namespace ZR.Workflow.Service
             if (node.NodeType == (int)WfNodeType.Cc)
                 return !tasks.Any(t => t.Status == (int)WfTaskStatus.Pending);
             if (node.SignType == (int)WfSignType.And || node.SignType == (int)WfSignType.Sequential)
-                // 会签/依次：已减签(Skipped)或被跳过(AutoSkip)的任务不阻塞完成判定，仅校验未跳过的任务是否全部 Done
-                return tasks.Where(t => t.Status != (int)WfTaskStatus.Skipped).All(t => t.Status == (int)WfTaskStatus.Done);
+                // 会签/依次：已减签(Skipped)或被跳过(AutoSkip)的任务不阻塞完成判定，仅校验未跳过的任务是否全部通过
+                return tasks.Where(t => t.Status != (int)WfTaskStatus.Skipped).All(IsTaskPassed);
             if (node.SignType == (int)WfSignType.Percent)
             {
-                // 比例会签：未跳过的任务中 Done 数 / 总数 ≥ PassRatio（默认 1=全数）即完成；
-                // 跳过(Skipped)的任务不参与分母，与或签/会签的"已跳过不阻塞"语义一致。
+                // 比例会签：未跳过的任务中"通过票"数 / 总数 ≥ PassRatio（默认 1=全数）即完成；
+                // 跳过(Skipped)的任务不参与分母，否决票(Done+Reject)不参与分子（比例容忍模式下会留存否决票）。
                 var effective = tasks.Where(t => t.Status != (int)WfTaskStatus.Skipped).ToList();
                 if (effective.Count == 0) return true; // 整节点被跳过视为完成
-                var done = effective.Count(t => t.Status == (int)WfTaskStatus.Done);
+                var passed = effective.Count(IsTaskPassed);
                 var ratio = node.PassRatio ?? 1m;
-                return (decimal)done / effective.Count >= ratio;
+                return (decimal)passed / effective.Count >= ratio;
             }
             // 或签：已跳过(AutoSkip)的 Skipped 任务同样不阻塞（如审批人为空自动跳过）。
-            // 若无未跳过任务（整节点被跳过），视为完成；否则要求未跳过的任务中任一 Done 即可。
+            // 若无未跳过任务（整节点被跳过），视为完成；否则要求未跳过的任务中任一通过即可。
             var nonSkipped = tasks.Where(t => t.Status != (int)WfTaskStatus.Skipped).ToList();
-            return nonSkipped.Count == 0 || nonSkipped.Any(t => t.Status == (int)WfTaskStatus.Done);
+            return nonSkipped.Count == 0 || nonSkipped.Any(IsTaskPassed);
+        }
+
+        /// <summary>
+        /// 任务是否"已通过"：Done 且动作不是驳回。
+        /// 驳回落库为 Done+Action=Reject（比例容忍时留在节点上作为否决票），不能算作通过票。
+        /// </summary>
+        private static bool IsTaskPassed(WfFlowTask t)
+            => t != null && t.Status == (int)WfTaskStatus.Done && t.Action != (int)WfAction.Reject;
+
+        /// <summary>
+        /// 节点级审批意见必填校验（<see cref="WfOpinionRequire"/>）：
+        /// 配置为"通过必填/驳回必填/均必填"时意见不可为空。
+        /// 在事务前调用，校验失败不把任务标成已处理，用户补填意见后可重新提交。
+        /// </summary>
+        private static void EnsureOpinionRequired(WfFlowNode node, string opinion, bool isApprove)
+        {
+            if (node == null) return;
+            var mode = (WfOpinionRequire)node.OpinionRequired;
+            var required = mode == WfOpinionRequire.Always
+                || (isApprove && mode == WfOpinionRequire.Approve)
+                || (!isApprove && mode == WfOpinionRequire.Reject);
+            if (required && string.IsNullOrWhiteSpace(opinion))
+                throw new CustomException($"节点「{node.NodeName}」要求填写审批意见，请填写后再提交");
+        }
+
+        /// <summary>
+        /// 本次驳回是否应被「比例容忍」吸收（<see cref="WfVetoMode.RatioTolerate"/>）。
+        /// 仅比例会签(Percent)且节点 VetoMode=1 时生效：
+        /// 驳回任务已落 Done+Reject，若「已通过数 + 剩余未处理数」占未跳过任务总数仍 ≥ PassRatio，
+        /// 说明该节点仍可能通过 → 容忍本次驳回（节点既不驳回也不推进，继续等待其余审批人）；
+        /// 否则返回 false，由调用方按一票否决走驳回策略。
+        /// </summary>
+        private bool IsRejectTolerated(WfFlowInstance instance, WfFlowNode node)
+        {
+            if (node == null) return false;
+            if (node.VetoMode != (int)WfVetoMode.RatioTolerate) return false;
+            // 会签/依次=100% 通过，只要有人驳回就不可能达成；或签本就是"任一通过即过"，均无容忍空间
+            if (node.SignType != (int)WfSignType.Percent) return false;
+
+            var tasks = Context.Queryable<WfFlowTask>()
+                .Where(t => t.InstanceId == instance.InstanceId && t.NodeId == node.NodeId)
+                .ToList();
+            var effective = tasks.Where(t => t.Status != (int)WfTaskStatus.Skipped).ToList();
+            if (effective.Count == 0) return false;
+
+            var ratio = node.PassRatio ?? 1m;
+            if (ratio <= 0m || ratio > 1m) ratio = 1m; // 非法比例按全数通过处理，与 IsNodeComplete 口径一致
+
+            var passed = effective.Count(IsTaskPassed);
+            var unresolved = effective.Count(t => t.Status == (int)WfTaskStatus.Pending || t.Status == (int)WfTaskStatus.Waiting);
+            return (decimal)(passed + unresolved) / effective.Count >= ratio;
         }
 
         /// <summary>

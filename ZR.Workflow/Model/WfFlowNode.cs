@@ -68,6 +68,19 @@ namespace ZR.Workflow.Model
         public decimal? PassRatio { get; set; } = 1;
 
         /// <summary>
+        /// 否决模式（对应 WfVetoMode）：0=一票否决（默认，任一驳回即整节点驳回）；
+        /// 1=比例容忍（仅比例会签生效：驳回票不立即否决，剩余审批人仍可能达到 PassRatio 时继续等待）。
+        /// </summary>
+        [SugarColumn(DefaultValue = "0")]
+        public int VetoMode { get; set; } = 0;
+
+        /// <summary>
+        /// 审批意见必填规则（对应 WfOpinionRequire）：0=选填（默认）；1=通过必填；2=驳回必填；3=通过/驳回均必填。
+        /// </summary>
+        [SugarColumn(DefaultValue = "0")]
+        public int OpinionRequired { get; set; } = 0;
+
+        /// <summary>
         /// 条件字段（表单字段 key，如 amount）。为空表示无条件，节点必经。
         /// </summary>
         [SugarColumn(Length = 100, IsNullable = true)]

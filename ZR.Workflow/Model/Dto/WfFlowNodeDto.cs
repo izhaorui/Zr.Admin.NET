@@ -36,6 +36,12 @@ namespace ZR.Workflow.Model.Dto
         /// <summary>比例会签通过比例（SignType=3 时生效，0~1，如 0.5=50%）</summary>
         public decimal? PassRatio { get; set; }
 
+        /// <summary>否决模式（WfVetoMode）：0=一票否决（默认）；1=比例容忍（仅比例会签生效，驳回票不立即否决）</summary>
+        public int VetoMode { get; set; }
+
+        /// <summary>审批意见必填规则（WfOpinionRequire）：0=选填（默认）；1=通过必填；2=驳回必填；3=均必填</summary>
+        public int OpinionRequired { get; set; }
+
         /// <summary>条件字段（表单字段 key，如 amount），为空表示无条件</summary>
         public string ConditionField { get; set; }
 
