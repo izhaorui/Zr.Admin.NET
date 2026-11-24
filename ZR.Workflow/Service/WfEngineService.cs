@@ -35,6 +35,8 @@ namespace ZR.Workflow.Service
         private readonly IWfAiService _aiService;
         private readonly WfSmsNotifier _smsNotifier;
         private readonly ZR.ServiceCore.Email.IEmailSendService _emailSendService;
+        /// <summary>IM 通知渠道列表：wework/dingtalk/feishu，按配置 ImChannels 过滤后逐一推送</summary>
+        private readonly List<IWfImNotifier> _imNotifiers;
 
         /// <summary>
         /// 审批人解析策略注册表：WfApproverType → IApproverResolver。
@@ -50,6 +52,12 @@ namespace ZR.Workflow.Service
             _aiService = aiService;
             _smsNotifier = new WfSmsNotifier(smsSender);
             _emailSendService = emailSendService;
+            _imNotifiers = new List<IWfImNotifier>
+            {
+                new WfWxWorkNotifier(),
+                new WfDingTalkNotifier(),
+                new WfFeishuNotifier()
+            };
 
             _approverResolvers = new Dictionary<WfApproverType, IApproverResolver>
             {

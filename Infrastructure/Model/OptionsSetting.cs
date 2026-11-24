@@ -138,6 +138,10 @@ namespace Infrastructure.Model
         public bool SmsEnabled { get; set; }
         /// <summary>工作流通知邮件使用的发件人配置（对应 MailOptions 数组中的 FromName，取第一个匹配项；为空用第一项）</summary>
         public string MailFromName { get; set; } = "system";
+        /// <summary>是否通过 IM 应用消息分发行动类通知（企业微信/钉钉/飞书）</summary>
+        public bool ImEnabled { get; set; }
+        /// <summary>启用的 IM 渠道列表，如 ["wework","dingtalk","feishu"]</summary>
+        public List<string> ImChannels { get; set; } = new List<string>();
     }
     /// <summary>
     /// 发送邮件数据配置

@@ -485,7 +485,30 @@ namespace ZR.Workflow.Service
         private void DispatchExternalNotify(long userId, string content)
         {
             var notify = App.OptionsSetting?.Workflow?.Notify;
-            if (notify == null || (!notify.EmailEnabled && !notify.SmsEnabled)) return;
+            if (notify == null || (!notify.EmailEnabled && !notify.SmsEnabled && !notify.ImEnabled)) return;
+
+            // IM 推送：通过 sys_third_account 查用户绑定的 IM 账号，独立于邮件/短信的联系方式查询
+            if (notify.ImEnabled && notify.ImChannels?.Count > 0)
+            {
+                // 从 content 提取标题（取首个"【xxx】"作为标题，正文为剩余部分）
+                var title = "审批通知";
+                var body = content;
+                var bracketIdx = body.IndexOf('】');
+                if (body.StartsWith("【") && bracketIdx > 1)
+                {
+                    title = body[1..bracketIdx];
+                    body = body[(bracketIdx + 1)..].TrimStart();
+                }
+
+                foreach (var channel in notify.ImChannels)
+                {
+                    foreach (var notifier in _imNotifiers)
+                        notifier.Enqueue(userId, $"【{title}】", body, channel, Context);
+                }
+            }
+
+            // 邮件/短信需要查用户联系方式
+            if (!notify.EmailEnabled && !notify.SmsEnabled) return;
 
             var contact = Context.Queryable<SysUser>()
                 .Where(u => u.UserId == userId)
