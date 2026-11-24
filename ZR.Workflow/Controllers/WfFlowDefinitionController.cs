@@ -171,6 +171,18 @@ namespace ZR.Workflow.Controllers
         }
 
         /// <summary>
+        /// 流程静态体检：检查条件分支死路（网关无默认分支/无出口）、不可达节点、条件配置错误等。
+        /// 传 FlowId 体检已保存定义；传 Nodes/NodeLinks 体检设计器中未保存的草稿（发布前也会自动校验）。
+        /// </summary>
+        [HttpPost("check")]
+        [ActionPermissionFilter(Permission = "workflow:definition:simulate")]
+        public IActionResult Check([FromBody] WfFlowCheckInputDto parm)
+        {
+            parm ??= new WfFlowCheckInputDto();
+            return SUCCESS(_service.Check(parm));
+        }
+
+        /// <summary>
         /// 导出流程定义（含节点与连线，JSON 格式，供导入或跨环境迁移）
         /// </summary>
         [HttpGet("export/{flowId}")]

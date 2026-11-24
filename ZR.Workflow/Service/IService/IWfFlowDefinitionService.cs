@@ -10,6 +10,11 @@ namespace ZR.Workflow.Service.IService
         PagedInfo<WfFlowDefinitionDto> GetList(WfFlowDefinitionQueryDto parm);
         WfFlowDefinitionDto GetInfo(long flowId);
         List<WfFlowNodeDto> GetNodes(long flowId);
+        /// <summary>
+        /// 流程静态体检：检查条件分支死路（网关无默认分支/无出口）、不可达节点、条件配置错误等。
+        /// 传 FlowId 体检已保存定义；传 Nodes/NodeLinks 体检设计器草稿。发布前会自动执行并阻断 error。
+        /// </summary>
+        WfFlowCheckResultDto Check(WfFlowCheckInputDto parm);
         WfFlowDefinition Add(WfFlowDefinitionDto dto);
         int Update(WfFlowDefinitionDto dto);
         int Delete(long[] ids);

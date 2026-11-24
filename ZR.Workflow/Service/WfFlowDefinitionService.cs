@@ -42,6 +42,31 @@ namespace ZR.Workflow.Service
             return GetOrderedNodes(flowId).Adapt<List<WfFlowNodeDto>>();
         }
 
+        /// <summary>
+        /// 流程静态体检（不落库、不改状态）：条件分支死路（网关无默认分支/无出口）、不可达节点、
+        /// 条件配置错误/重复/自相矛盾、条件字段不在表单等。
+        /// 支持两种用法：传 FlowId 体检已保存定义；传 Nodes/NodeLinks 体检设计器中尚未保存的草稿。
+        /// <see cref="Publish"/> 发布前会自动执行一次并阻断 error。
+        /// </summary>
+        public WfFlowCheckResultDto Check(WfFlowCheckInputDto parm)
+        {
+            if (parm == null) throw new CustomException(ResultCode.CUSTOM_ERROR, "参数错误", null);
+
+            // 草稿体检：直接分析传入结构，避免"必须先保存才能校验"
+            if (parm.Nodes != null && parm.Nodes.Count > 0)
+            {
+                var draftNodes = parm.Nodes.Adapt<List<WfFlowNode>>();
+                var draftLinks = (parm.NodeLinks ?? new List<WfNodeLinkDto>()).Adapt<List<WfNodeLink>>();
+                return WfFlowGraphChecker.Check(parm.FlowId, null, draftNodes, draftLinks);
+            }
+
+            if (parm.FlowId <= 0) throw new CustomException(ResultCode.CUSTOM_ERROR, "请选择要体检的流程", null);
+            var def = GetActiveDef(parm.FlowId)
+                ?? throw new CustomException(ResultCode.CUSTOM_ERROR, "流程定义不存在", null);
+            return WfFlowGraphChecker.Check(def.FlowId, def.FlowName,
+                GetOrderedNodes(def.FlowId), GetNodeLinks(def.FlowId), def.FormItems);
+        }
+
         public WfFlowDefinition Add(WfFlowDefinitionDto dto)
         {
             var userName = App.HttpContext?.GetName();
@@ -211,6 +236,13 @@ namespace ZR.Workflow.Service
             if (target.IsDraft == 0)
                 throw new CustomException(ResultCode.CUSTOM_ERROR, "该版本已是正式版，无需发布", null);
 
+            // 发布前静态体检：阻断断链/条件配置错误/网关无出口等必然导致漏审或卡死的配置。
+            // 死路风险（无默认分支、不可达节点等）只返回 warning，不阻断发布，由设计器提示。
+            var check = Check(new WfFlowCheckInputDto { FlowId = flowId });
+            if (!check.Pass)
+                throw new CustomException(ResultCode.CUSTOM_ERROR,
+                    $"流程体检未通过，无法发布：{check.Errors[0].Message}", null);
+
             var rows = Context.Updateable<WfFlowDefinition>()
                 .Where(f => f.FlowId == flowId)
                 .SetColumns(it => new WfFlowDefinition { IsDraft = 0, Update_by = userName, Update_time = DateTime.Now })
@@ -308,6 +340,8 @@ namespace ZR.Workflow.Service
                 NodeOrder = src.NodeOrder,
                 SignType = src.SignType,
                 PassRatio = src.PassRatio,
+                VetoMode = src.VetoMode,
+                OpinionRequired = src.OpinionRequired,
                 ConditionField = src.ConditionField,
                 ConditionOp = src.ConditionOp,
                 ConditionValue = src.ConditionValue,
