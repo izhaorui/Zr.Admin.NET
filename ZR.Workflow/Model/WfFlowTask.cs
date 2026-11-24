@@ -9,6 +9,7 @@ namespace ZR.Workflow.Model
     [SugarIndex("idx_wf_task_status_deadline", nameof(Status), OrderByType.Asc, nameof(DeadlineTime), OrderByType.Asc)]
     [SugarIndex("idx_wf_task_assignee_status", nameof(AssigneeId), OrderByType.Asc, nameof(Status), OrderByType.Asc)]
     [SugarIndex("idx_wf_task_instance_node", nameof(InstanceId), OrderByType.Asc, nameof(NodeId), OrderByType.Asc)]
+    [SugarIndex("idx_wf_task_delegate_status", nameof(DelegateId), OrderByType.Asc, nameof(Status), OrderByType.Asc)]
     public class WfFlowTask : SysBase
     {
         /// <summary>

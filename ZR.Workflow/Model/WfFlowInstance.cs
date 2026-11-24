@@ -5,6 +5,8 @@ namespace ZR.Workflow.Model
     /// </summary>
     [SugarTable("wf_flow_instance", "流程实例")]
     [SugarIndex("idx_wf_instance_flow", nameof(FlowId), OrderByType.Asc)]
+    [SugarIndex("idx_wf_instance_applicant_status", nameof(ApplyUserId), OrderByType.Asc, nameof(Status), OrderByType.Asc)]
+    [SugarIndex("idx_wf_instance_status_time", nameof(Status), OrderByType.Asc, nameof(Create_time), OrderByType.Asc)]
     public class WfFlowInstance : SysBase
     {
         /// <summary>

@@ -5,6 +5,7 @@ namespace ZR.Workflow.Model
     /// </summary>
     [SugarTable("wf_flow_record", "审批记录")]
     [SugarIndex("idx_wf_record_instance", nameof(InstanceId), OrderByType.Asc)]
+    [SugarIndex("idx_wf_record_operator_action_read", nameof(OperatorId), OrderByType.Asc, nameof(Action), OrderByType.Asc, nameof(IsRead), OrderByType.Asc)]
     public class WfFlowRecord : SysBase
     {
         /// <summary>
