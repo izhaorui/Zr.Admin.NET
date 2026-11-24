@@ -5,8 +5,11 @@
       :total="total"
       :pageNum="queryParams.pageNum"
       :pageSize="queryParams.pageSize"
+      :loading="loading"
+      :error="error"
       @change="getData"
       @filter="show = true"
+      @retry="getList"
     >
 $if(replaceDto.ShowBtnAdd)
       <template #actions>
@@ -26,10 +29,10 @@ $if(column.HtmlType == "imageUpload")
             <text class="label-name">${labelName}</text>
             <imagePreview :src="item.${columnName}"></imagePreview>
           </view>
-$elseif(column.HtmlType == "checkbox" || column.HtmlType == "select" || column.HtmlType == "radio")
+$elseif(column.HtmlType == "checkbox" || column.HtmlType == "select" || column.HtmlType == "radio" || column.HtmlType == "selectMulti")
           <view class="info-line">
             <text class="label-name">${labelName}</text>
-$if(column.HtmlType == "checkbox")
+$if(column.HtmlType == "checkbox" || column.HtmlType == "selectMulti")
             <dictTag :options="$if(column.DictType != "")options.${column.DictType}$else options.${column.CsharpFieldFl}Options$end" :value="item.${columnName} ? item.${columnName}.split(',') : []" />
 $else
             <dictTag :options="$if(column.DictType != "")options.${column.DictType}$else options.${column.CsharpFieldFl}Options$end" :value="item.${columnName}" />
@@ -59,7 +62,7 @@ $end
 $if(replaceDto.ShowBtnDelete || replaceDto.ShowBtnMultiDel)
             <view class="tag-item">
               <u-tag text="删除" class="tag-item" plain shape="circle" type="error" icon="trash"
-                v-if="checkPermi(['userinfo:delete'])" @click="handleDelete(item)"></u-tag>
+                v-if="checkPermi(['${replaceDto.PermissionPrefix}:delete'])" @click="handleDelete(item)"></u-tag>
             </view>
 $end
           </view>
@@ -69,18 +72,20 @@ $end
     </ListPage>
 
     <SearchPopup v-model:show="show" :model="queryParams" @search="handleSearch" @reset="resetQuery">
-      <up-form-item label="排序字段" prop="sort" borderBottom>
-        <uni-data-select v-model="queryParams.sort" :clear="true" :localdata="sortOptions"
-          format="{label}"></uni-data-select>
-      </up-form-item>
+      <view v-if="sortOptions.length > 0">
+        <up-form-item label="排序字段" prop="sort" borderBottom>
+          <uni-data-select v-model="queryParams.sort" :clear="true" :localdata="sortOptions"
+            format="{label}"></uni-data-select>
+        </up-form-item>
 
-      <up-form-item label="排序方式" prop="sortType" borderBottom>
-        <u-radio-group v-model="queryParams.sortType">
-          <u-radio label="升序" name="asc" :customStyle="{marginRight: '20px'}"></u-radio>
-          <u-radio label="倒序" name="desc"></u-radio>
-        </u-radio-group>
-      </up-form-item>
-      <u-gap height="30"></u-gap>
+        <up-form-item label="排序方式" prop="sortType" borderBottom>
+          <u-radio-group v-model="queryParams.sortType">
+            <u-radio label="升序" name="asc" :customStyle="{marginRight: '20px'}"></u-radio>
+            <u-radio label="倒序" name="desc"></u-radio>
+          </u-radio-group>
+        </up-form-item>
+        <u-gap height="30"></u-gap>
+      </view>
 $foreach(column in genTable.Columns)
 $set(labelName = "")
 $set(columnName = "")
@@ -129,7 +134,7 @@ $end
   } from '@/utils/permission.js'
   import {
     list${genTable.BusinessName},
-$if(replaceDto.ShowBtnDelete)
+$if(replaceDto.ShowBtnDelete || replaceDto.ShowBtnMultiDel)
     del${genTable.BusinessName},
 $end
   } from '@/api/${tool.FirstLowerCase(genTable.ModuleName)}/${genTable.BusinessName.ToLower()}.js'
@@ -145,6 +150,7 @@ $end
   } = getCurrentInstance()
 
   import {
+    onShow,
     onPageScroll,
     onPullDownRefresh
   } from '@dcloudio/uni-app'
@@ -175,9 +181,15 @@ $end
   const state = reactive({
     options: {
 $foreach(column in dicts)
-$if(column.HtmlType == "radio" || column.HtmlType.Contains("select") || column.HtmlType == "checkbox")
-     //$if(column.ColumnComment != "") ${column.ColumnComment} $else ${column.CsharpFieldFl}$end选项列表 格式 eg:{ label: '标签', value: '0'}
-$if(column.DictType != "")     ${column.DictType}$else     ${column.CsharpFieldFl}Options$end: [],
+$if(column.DictType != "")
+      // ${column.ColumnComment}（字典 ${column.DictType}）
+      ${column.DictType}: [],
+$end
+$end
+$foreach(column in genTable.Columns)
+$if((column.HtmlType == "radio" || column.HtmlType == "select" || column.HtmlType == "checkbox" || column.HtmlType == "selectMulti") && column.DictType == "")
+      // ${column.ColumnComment}选项列表 格式 eg:{ label: '标签', value: '0'}
+      ${column.CsharpFieldFl}Options: [],
 $end
 $end
     },
@@ -200,9 +212,14 @@ $end
   } = toRefs(state)
 
 $if(index > 0)
+  // 字典数据归一化为 { label, value }，统一供 radio/checkbox/select 使用
   proxy.getDicts(dictParams).then((response) => {
     response.data.forEach((element) => {
-      state.options[element.dictType] = element.list
+      state.options[element.dictType] = (element.list || []).map(d => ({
+        ...d,
+        label: d.dictLabel,
+        value: d.dictValue
+      }))
     })
   })
 $end
@@ -210,6 +227,8 @@ $end
   const {
     dataList,
     total,
+    loading,
+    error,
     queryParams,
     getList,
     handleQuery,
@@ -306,7 +325,9 @@ $end
     scrollTop.value = e.scrollTop;
   })
 
-  getList()
+  onShow(() => {
+    getList()
+  })
 </script>
 
 <style lang="scss" scoped>

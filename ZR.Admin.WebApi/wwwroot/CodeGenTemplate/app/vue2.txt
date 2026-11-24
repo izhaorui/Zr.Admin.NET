@@ -19,10 +19,10 @@ $if(column.HtmlType == "imageUpload")
         <text class="label-name">${labelName}</text>
         <imagePreview :src="item.${columnName}"></imagePreview>
       </view>
-$elseif(column.HtmlType == "checkbox" || column.HtmlType == "select" || column.HtmlType == "radio")
+$elseif(column.HtmlType == "checkbox" || column.HtmlType == "select" || column.HtmlType == "radio" || column.HtmlType == "selectMulti")
       <view class="info-line">
         <text class="label-name">${labelName}</text>
-$if(column.HtmlType == "checkbox")
+$if(column.HtmlType == "checkbox" || column.HtmlType == "selectMulti")
         <dict-tag :options="$if(column.DictType != "") dict.type.${column.DictType} $else ${column.CsharpFieldFl}Options$end" :value="item.${columnName} ? item.${columnName}.split(',') : []" />
 $else
         <dict-tag :options="$if(column.DictType != "") dict.type.${column.DictType} $else ${column.CsharpFieldFl}Options$end" :value="item.${columnName}" />
@@ -52,7 +52,7 @@ $end
 $if(replaceDto.ShowBtnDelete || replaceDto.ShowBtnMultiDel)
         <view class="tag-item">
           <u-tag text="删除" class="tag-item" plain shape="circle" type="error" icon="trash"
-            v-if="checkPermi(['userinfo:delete'])" @click="handleDelete(item)"></u-tag>
+            v-if="checkPermi(['${replaceDto.PermissionPrefix}:delete'])" @click="handleDelete(item)"></u-tag>
         </view>
 $end
       </view>
@@ -69,18 +69,20 @@ $end
       <view class="search-form">
         <view class="search-title">搜索</view>
         <u--form labelPosition="left" :model="queryParams" labelWidth="100px" ref="uForm">
-          <u-form-item label="排序字段" prop="sort" borderBottom>
-            <uni-data-select v-model="queryParams.sort" :clear="true" :localdata="sortOptions"
-              format="{label}"></uni-data-select>
-          </u-form-item>
+          <view v-if="sortOptions.length > 0">
+            <u-form-item label="排序字段" prop="sort" borderBottom>
+              <uni-data-select v-model="queryParams.sort" :clear="true" :localdata="sortOptions"
+                format="{label}"></uni-data-select>
+            </u-form-item>
 
-          <u-form-item label="排序方式" prop="sortType" borderBottom ref="item1">
-            <u-radio-group v-model="queryParams.sortType">
-              <u-radio label="升序" name="asc" :customStyle="{marginRight: '20px'}"></u-radio>
-              <u-radio label="倒序" name="desc"></u-radio>
-            </u-radio-group>
-          </u-form-item>
-          <u-gap height="30"></u-gap>
+            <u-form-item label="排序方式" prop="sortType" borderBottom ref="item1">
+              <u-radio-group v-model="queryParams.sortType">
+                <u-radio label="升序" name="asc" :customStyle="{marginRight: '20px'}"></u-radio>
+                <u-radio label="倒序" name="desc"></u-radio>
+              </u-radio-group>
+            </u-form-item>
+            <u-gap height="30"></u-gap>
+          </view>
 $foreach(column in genTable.Columns)
 $set(labelName = "")
 $set(columnName = "")
@@ -94,7 +96,7 @@ $end
 
 $if(column.HtmlType == "datetime")
           <u-form-item label="时间查询">
-            <uni-datetime-picker :border="false" v-model="dateRange${column.CsharpField}" type="daterange" @change="${column.CsharpFieldFl}Select" />
+            <uni-datetime-picker :border="false" v-model="dateRange${column.CsharpField}" type="daterange" />
           </u-form-item>
 $elseif(column.HtmlType == "radio" || column.HtmlType == "select")
           <u-form-item label="${labelName}" prop="${column.CsharpFieldFl}" borderBottom ref="item2">
@@ -136,7 +138,7 @@ $end
   } from '@/utils/permission.js'
   import {
     list${genTable.BusinessName},
-$if(replaceDto.ShowBtnDelete)
+$if(replaceDto.ShowBtnDelete || replaceDto.ShowBtnMultiDel)
     del${genTable.BusinessName},
 $end
   } from '@/api/${tool.FirstLowerCase(genTable.ModuleName)}/${genTable.BusinessName.ToLower()}.js'
@@ -168,7 +170,7 @@ $end
         show: false,
         loading: false,
 $foreach(item in genTable.Columns)
-$if((item.HtmlType == "radio" || item.HtmlType == "select" || item.HtmlType == "checkbox") && item.DictType == "")
+$if((item.HtmlType == "radio" || item.HtmlType == "select" || item.HtmlType == "checkbox" || item.HtmlType == "selectMulti") && item.DictType == "")
         // ${item.ColumnComment}选项列表 格式 eg:{ label: '标签', value: '0'}
         ${item.CsharpFieldFl}Options: [],
 $elseif(item.HtmlType == "datetime" && item.IsQuery == true)
@@ -189,7 +191,7 @@ $end
         ]
       }
     },
-    onLoad() {
+    onShow() {
       this.getList()
     },
     methods: {
@@ -264,11 +266,7 @@ $end
       },
 $foreach(column in genTable.Columns)
 $if(column.IsQuery == true)
-$if(column.HtmlType == "datetime")
-      ${column.CsharpFieldFl}Select(e) {
-        this.${column.CsharpFieldFl} = e
-      },
-$elseif(column.HtmlType == "radio" || column.HtmlType == "select")
+$if(column.HtmlType == "radio" || column.HtmlType == "select")
       ${column.CsharpFieldFl}Select(e) {
         this.queryParams.${column.CsharpFieldFl} = e.value
       },

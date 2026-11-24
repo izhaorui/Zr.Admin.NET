@@ -13,7 +13,7 @@ $if(column.CsharpType == "int" || column.CsharpType == "long")
 $end
 
 $if(column.IsPK || column.IsIncrement)
-$if(column.IsPK && column.IsIncrement == false && replaceDto.useSnowflakeId == false)
+$if(column.IsPK && column.IsIncrement == false && replaceDto.UseSnowflakeId == false)
       <u-form-item label="${labelName}" prop="${columnName}">
         <u--input type="number" v-model.number="form.${columnName}" placeholder="请输入${labelName}" :disabled="opertype != 1"></u--input>
       </u-form-item>
@@ -43,9 +43,13 @@ $elseif(column.HtmlType == "inputNumber" || column.HtmlType == "customInput")
       <u-form-item label="${labelName}" prop="${columnName}">
         <u-number-box v-model="form.${columnName}"></u-number-box>
       </u-form-item>
-$elseif(column.HtmlType == "datetime" || column.HtmlType == "month")
+$elseif(column.HtmlType == "datetime")
       <u-form-item label="${labelName}" prop="${columnName}">
         <uni-datetime-picker v-model="form.${columnName}" />
+      </u-form-item>
+$elseif(column.HtmlType == "month")
+      <u-form-item label="${labelName}" prop="${columnName}">
+        <uni-datetime-picker v-model="form.${columnName}" type="month" />
       </u-form-item>
 $elseif(column.HtmlType == "textarea")
       <u-form-item label="${labelName}" prop="${columnName}">
@@ -55,10 +59,18 @@ $elseif(column.HtmlType == "imageUpload" || column.HtmlType == "fileUpload")
       <u-form-item label="${labelName}" prop="${columnName}">
         <uploadImage v-model="form.${columnName}"></uploadImage>
       </u-form-item>
-$elseif(column.HtmlType == "select" || column.HtmlType == "selectMulti")
+$elseif(column.HtmlType == "select")
       <u-form-item label="${labelName}" prop="${columnName}">
         <uni-data-select v-model="form.${columnName}" :clear="true" :localdata="${if(column.DictType != "")}dict.type.${column.DictType}${else}${column.CsharpFieldFl}Options$end"
           format="{label} - {value}"></uni-data-select>
+      </u-form-item>
+$elseif(column.HtmlType == "selectMulti")
+      <u-form-item label="${labelName}" prop="${columnName}">
+        <u-checkbox-group v-model="form.${columnName}">
+          <u-checkbox :customStyle="{marginRight: '20px', marginBottom: '15px'}" v-for="(item, index) in ${if(column.DictType != "")}dict.type.${column.DictType}${else}${column.CsharpFieldFl}Options$end" :key="index"
+            :label="item.label" :name="${value}">
+          </u-checkbox>
+        </u-checkbox-group>
       </u-form-item>
 $else
       <u-form-item label="${labelName}" prop="${columnName}">
@@ -109,8 +121,10 @@ $end
 $foreach(item in genTable.Columns)
 $if(item.HtmlType == "checkbox")
           ${item.CsharpFieldFl}Checked: [],
+$elseif(item.HtmlType == "selectMulti")
+          ${item.CsharpFieldFl}: [],
 $else
-          $item.CsharpFieldFl: undefined,
+          ${item.CsharpFieldFl}: undefined,
 $end
 $end
         },
@@ -128,7 +142,7 @@ $end
         },
         opertype: 0,
 $foreach(item in genTable.Columns)
-$if((item.HtmlType == "radio" || item.HtmlType == "select" || item.HtmlType == "checkbox") && item.DictType == "")
+$if((item.HtmlType == "radio" || item.HtmlType == "select" || item.HtmlType == "checkbox" || item.HtmlType == "selectMulti") && item.DictType == "")
         // ${item.ColumnComment}选项列表 格式 eg:{ label: '标签', value: '0'}
         ${item.CsharpFieldFl}Options: [],
 $end
@@ -155,6 +169,8 @@ $end
               $foreach(item in genTable.Columns)
 $if(item.HtmlType == "checkbox")
               ${item.CsharpFieldFl}Checked: data.${item.CsharpFieldFl} ? data.${item.CsharpFieldFl}.split(',') : [],
+$elseif(item.HtmlType == "selectMulti")
+              ${item.CsharpFieldFl}: data.${item.CsharpFieldFl} ? data.${item.CsharpFieldFl}.split(',') : [],
 $end
 $end
             }
@@ -168,10 +184,12 @@ $end
       reset(){
       this.form = {
 $foreach(item in genTable.Columns)
-$if((item.HtmlType == "checkbox"))
+$if(item.HtmlType == "checkbox")
         ${item.CsharpFieldFl}Checked: [],
+$elseif(item.HtmlType == "selectMulti")
+        ${item.CsharpFieldFl}: [],
 $else
-        $item.CsharpFieldFl: undefined,
+        ${item.CsharpFieldFl}: undefined,
 $end
 $end
       };
@@ -183,15 +201,23 @@ $end
           $foreach(item in genTable.Columns)
 $if(item.HtmlType == "checkbox")
           this.form.${item.CsharpFieldFl} = this.form.${item.CsharpFieldFl}Checked.toString();
+$elseif(item.HtmlType == "selectMulti")
+          this.form.${item.CsharpFieldFl} = (this.form.${item.CsharpFieldFl} || []).join(',');
 $end
 $end
           if (this.form.${replaceDto.FistLowerPk} != undefined && this.opertype == 2) {
             update${genTable.BusinessName}(this.form).then((res) => {
                 this.${modal}modal.msgSuccess("修改成功")
+                setTimeout(() => {
+                  this.handleCancel()
+                }, 1000)
             })
           } else {
             add${genTable.BusinessName}(this.form).then((res) => {
                 this.${modal}modal.msgSuccess("新增成功")
+                setTimeout(() => {
+                  this.handleCancel()
+                }, 1000)
               })
           }
         }).catch(errors => {
@@ -199,7 +225,12 @@ $end
         })
       },
       handleCancel() {
-        uni.navigateBack()
+        const pages = getCurrentPages()
+        if (pages.length > 1) {
+          uni.navigateBack()
+        } else {
+          uni.redirectTo({ url: './index' })
+        }
       }
     }
   }
