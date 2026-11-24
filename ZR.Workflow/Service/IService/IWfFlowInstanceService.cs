@@ -32,6 +32,15 @@ namespace ZR.Workflow.Service.IService
         /// </summary>
         WfEfficiencyStatsDto GetEfficiencyStats(long userId, bool isAdmin = false, long? flowId = null);
         /// <summary>
+        /// 流程监控大屏统计：在途实例耗时分析（均值/分桶/最久 Top N）与待办积压瓶颈节点。
+        /// isAdmin=true 时放开为全部用户实例（管理员全局视图）；flowId 可选，按流程定义维度过滤。
+        /// </summary>
+        /// <param name="userId">当前用户 Id（非管理员按 ApplyUserId 收敛范围）</param>
+        /// <param name="isAdmin">管理员视角：全部用户的实例/待办</param>
+        /// <param name="flowId">可选，按流程定义维度过滤</param>
+        /// <param name="topN">Top 列表长度（实例/节点），默认 10</param>
+        WfMonitorStatsDto GetMonitorStats(long userId, bool isAdmin = false, long? flowId = null, int topN = 10);
+        /// <summary>
         /// AI 审批链汇总：读取实例审批链并生成审批全过程结论/风险/建议。
         /// 仅申请人本人 / 该实例任务的审批人或被委托人 / 管理员(adminView)可调用。
         /// </summary>

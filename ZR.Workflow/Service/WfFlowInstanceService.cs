@@ -840,6 +840,199 @@ namespace ZR.Workflow.Service
             return eff;
         }
 
+        /// <summary>
+        /// 流程监控大屏统计：在途耗时分析 + 待办积压瓶颈。
+        /// 只读聚合，共 2 次查询（在途/挂起实例 1 次、待办任务 1 次），其余在内存按 O(N) 分组，
+        /// 不按实例逐个查任务（N+1）。与 <see cref="GetEfficiencyStats"/> 口径一致：非管理员只看
+        /// 自己作为申请人发起的实例范围；已结束实例到此已无待办，不参与积压统计。
+        /// </summary>
+        /// <param name="userId">当前用户 Id（非管理员按 ApplyUserId 收敛范围）</param>
+        /// <param name="isAdmin">管理员视角：全部用户的实例/待办</param>
+        /// <param name="flowId">可选，按流程定义维度过滤</param>
+        /// <param name="topN">Top 列表长度（滞留实例 / 瓶颈节点），非法值按 10 处理</param>
+        public WfMonitorStatsDto GetMonitorStats(long userId, bool isAdmin = false, long? flowId = null, int topN = 10)
+        {
+            var now = DateTime.Now;
+            var result = new WfMonitorStatsDto();
+            if (topN <= 0) topN = 10;
+
+            // 1) 在途 + 挂起实例：一次查询取最小字段集，供时长分桶 / Top N / 流程积压共用
+            var instQuery = Context.Queryable<WfFlowInstance>()
+                .Where(i => i.Status == (int)WfInstanceStatus.Approval || i.Status == (int)WfInstanceStatus.Suspended);
+            if (!isAdmin)
+            {
+                instQuery = instQuery.Where(i => i.ApplyUserId == userId);
+            }
+            if (flowId != null)
+            {
+                instQuery = instQuery.Where(i => i.FlowId == flowId.Value);
+            }
+            var insts = instQuery
+                .Select(i => new
+                {
+                    i.InstanceId,
+                    i.FlowId,
+                    i.FlowName,
+                    i.Title,
+                    i.ApplyUser,
+                    i.ApplyNickName,
+                    i.Status,
+                    i.Create_time
+                })
+                .ToList();
+
+            var inProgress = insts.Where(i => i.Status == (int)WfInstanceStatus.Approval).ToList();
+            result.InProgressCount = inProgress.Count;
+            // 挂起单独计数：挂着不推进但也不属于"审批中"，混进均值会拉长在途耗时，误导瓶颈判断
+            result.SuspendedCount = insts.Count(i => i.Status == (int)WfInstanceStatus.Suspended);
+
+            var aging = inProgress
+                .Select(i => new { Inst = i, Hours = HoursBetween(i.Create_time, now) })
+                .ToList();
+            if (aging.Count > 0)
+            {
+                result.AvgAgingHours = Math.Round(aging.Average(x => x.Hours), 2);
+                result.MaxAgingHours = aging.Max(x => x.Hours);
+            }
+            result.AgingBuckets = new List<WfAgingBucketDto>
+            {
+                new WfAgingBucketDto { Label = "24小时内", Count = aging.Count(x => x.Hours < 24) },
+                new WfAgingBucketDto { Label = "1-3天", Count = aging.Count(x => x.Hours >= 24 && x.Hours < 72) },
+                new WfAgingBucketDto { Label = "3-7天", Count = aging.Count(x => x.Hours >= 72 && x.Hours < 168) },
+                new WfAgingBucketDto { Label = "7天以上", Count = aging.Count(x => x.Hours >= 168) }
+            };
+
+            // 2) 待办任务：一次查询，供待办总数 / 超时数 / 节点瓶颈 / Top 实例当前节点共用。
+            // 非管理员或按流程筛选时，用实例 Id 集合收敛范围，避免普通用户看到全公司节点积压
+            // scopeIds 只算一次，供任务查询与下方 Webhook 死信查询共用
+            var scopeIds = (!isAdmin || flowId != null) ? insts.Select(i => i.InstanceId).ToList() : null;
+
+            var taskQuery = Context.Queryable<WfFlowTask>()
+                .Where(t => t.Status == (int)WfTaskStatus.Pending);
+            if (scopeIds != null)
+            {
+                taskQuery = scopeIds.Count == 0 ? null : taskQuery.Where(t => scopeIds.Contains(t.InstanceId));
+            }
+            var pendingTasks = taskQuery == null
+                ? new List<WfFlowTask>()
+                : taskQuery
+                    .Select(t => new WfFlowTask
+                    {
+                        TaskId = t.TaskId,
+                        InstanceId = t.InstanceId,
+                        NodeId = t.NodeId,
+                        NodeName = t.NodeName,
+                        ArriveTime = t.ArriveTime,
+                        Create_time = t.Create_time,
+                        DeadlineTime = t.DeadlineTime
+                    })
+                    .ToList();
+
+            result.PendingTaskCount = pendingTasks.Count;
+            result.OverdueTaskCount = pendingTasks.Count(t => IsTaskOverdue(t, now));
+
+            // 瓶颈节点：滞留时长按 ArriveTime（依次审批激活时重算）优先，缺失时回退 Create_time
+            result.BottleneckNodes = pendingTasks
+                .GroupBy(t => t.NodeId)
+                .Select(g =>
+                {
+                    var items = g.ToList();
+                    return new WfBottleneckNodeDto
+                    {
+                        NodeId = g.Key,
+                        NodeName = items.Select(t => t.NodeName).FirstOrDefault(n => !string.IsNullOrEmpty(n)) ?? $"节点{g.Key}",
+                        PendingCount = items.Count,
+                        OverdueCount = items.Count(t => IsTaskOverdue(t, now)),
+                        AvgPendingHours = Math.Round(items.Average(t => PendingHours(t, now)), 2),
+                        MaxPendingHours = items.Max(t => PendingHours(t, now))
+                    };
+                })
+                .OrderByDescending(x => x.AvgPendingHours)
+                .ThenByDescending(x => x.PendingCount)
+                .Take(topN)
+                .ToList();
+
+            var pendingByInstance = pendingTasks
+                .GroupBy(t => t.InstanceId)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+            result.TopAgingInstances = aging
+                .OrderByDescending(x => x.Hours)
+                .Take(topN)
+                .Select(x =>
+                {
+                    pendingByInstance.TryGetValue(x.Inst.InstanceId, out var tasks);
+                    tasks = tasks ?? new List<WfFlowTask>();
+                    return new WfAgingInstanceDto
+                    {
+                        InstanceId = x.Inst.InstanceId,
+                        FlowId = x.Inst.FlowId,
+                        FlowName = x.Inst.FlowName,
+                        Title = x.Inst.Title,
+                        ApplyUser = x.Inst.ApplyUser,
+                        ApplyNickName = x.Inst.ApplyNickName,
+                        CurrentNodeNames = string.Join("、", tasks
+                            .Select(t => t.NodeName)
+                            .Where(n => !string.IsNullOrEmpty(n))
+                            .Distinct()),
+                        CreateTime = x.Inst.Create_time,
+                        AgingHours = x.Hours,
+                        HasOverdue = tasks.Any(t => IsTaskOverdue(t, now))
+                    };
+                })
+                .ToList();
+
+            result.FlowBacklog = aging
+                .GroupBy(x => x.Inst.FlowId)
+                .Select(g => new WfFlowBacklogDto
+                {
+                    FlowId = g.Key,
+                    FlowName = g.Select(x => x.Inst.FlowName).FirstOrDefault(n => !string.IsNullOrEmpty(n)) ?? $"流程{g.Key}",
+                    InProgressCount = g.Count(),
+                    AvgAgingHours = Math.Round(g.Average(x => x.Hours), 2)
+                })
+                .OrderByDescending(x => x.InProgressCount)
+                .ToList();
+
+            // Webhook 死信计数
+            if (!isAdmin && (scopeIds == null || scopeIds.Count == 0))
+            {
+                // 非管理员无可见实例 → 死信计数为 0，无需下发查询
+                result.WebhookDeadCount = 0;
+            }
+            else
+            {
+                var deadQuery = Context.Queryable<WfWebhookDelivery>()
+                    .Where(d => d.Status == (int)WfWebhookDeliveryStatus.Dead);
+                if (!isAdmin)
+                {
+                    deadQuery = deadQuery.Where(d => scopeIds.Contains(d.InstanceId));
+                }
+                result.WebhookDeadCount = deadQuery.Count();
+            }
+
+            return result;
+        }
+
+        /// <summary>两个时间点之间的小时数（保留 2 位小数，负数按 0 处理，防时钟偏差导致负值）</summary>
+        private static decimal HoursBetween(DateTime from, DateTime to)
+        {
+            var hours = (to - from).TotalHours;
+            return hours <= 0 ? 0 : Math.Round((decimal)hours, 2);
+        }
+
+        /// <summary>待办已滞留时长：优先 ArriveTime（依次审批轮次激活时重算），缺失回退 Create_time</summary>
+        private static decimal PendingHours(WfFlowTask task, DateTime now)
+        {
+            return HoursBetween(task.ArriveTime ?? task.Create_time, now);
+        }
+
+        /// <summary>待办是否已超时：仅当节点配置了 TimeoutHours（DeadlineTime 非空）才判定</summary>
+        private static bool IsTaskOverdue(WfFlowTask task, DateTime now)
+        {
+            return task.DeadlineTime != null && task.DeadlineTime.Value < now;
+        }
+
         #endregion
     }
 }

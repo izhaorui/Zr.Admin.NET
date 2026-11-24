@@ -124,7 +124,8 @@ namespace ZR.Tests
             int rejectStrategy = 0, long? rejectTargetNodeId = null,
             int emptyApproverStrategy = 0, long? defaultApproverId = null,
             int timeoutHours = 0, int timeoutAction = 0, long? timeoutTransferUserId = null,
-            string fieldPermission = null)
+            string fieldPermission = null,
+            decimal? passRatio = null, int vetoMode = 0)
         {
             Ensure();
             return Db.Insertable(new WfFlowNode
@@ -148,6 +149,10 @@ namespace ZR.Tests
                 TimeoutAction = timeoutAction,
                 TimeoutTransferUserId = timeoutTransferUserId,
                 FieldPermission = fieldPermission,
+                // 比例会签：PassRatio 默认 1（全数通过），与实体默认值保持一致；
+                // VetoMode 默认 0（一票否决），仅比例会签 + 1（比例容忍）时驳回票可被吸收。
+                PassRatio = passRatio ?? 1m,
+                VetoMode = vetoMode,
             }).ExecuteReturnIdentity();
         }
 

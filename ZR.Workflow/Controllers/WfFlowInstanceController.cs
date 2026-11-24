@@ -109,6 +109,20 @@ namespace ZR.Workflow.Controllers
             return SUCCESS(_service.GetEfficiencyStats(userId, isAdmin, flowId));
         }
 
+        /// <summary>
+        /// 流程监控大屏：在途实例耗时分析（均值/分桶/最久 Top N）+ 待办积压瓶颈节点。
+        /// 管理员(IsAdmin)看全局；普通用户只看自己发起的实例范围；flowId 可选，按流程定义筛选。
+        /// </summary>
+        /// <param name="flowId">可选，流程定义 Id</param>
+        /// <param name="topN">Top 列表长度（滞留实例/瓶颈节点），默认 10</param>
+        [HttpGet("monitor")]
+        public IActionResult Monitor([FromQuery] long? flowId = null, [FromQuery] int topN = 10)
+        {
+            var userId = HttpContext.GetUId();
+            var isAdmin = HttpContext.IsAdmin();
+            return SUCCESS(_service.GetMonitorStats(userId, isAdmin, flowId, topN));
+        }
+
         #region 管理员运维操作
 
         /// <summary>

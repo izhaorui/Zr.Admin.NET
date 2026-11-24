@@ -17,8 +17,10 @@
 		<!-- WebAuthn / Passkey 校验。选 fido2-net-lib 而非 ASP.NET Identity 内置能力：
 		     本项目是自研认证（不走 Identity），且需要按现有 2FA 流程接入，Identity 的 passkey 用不上。
 		     版本写死便于复现；升级前请回归注册/认证两条主链路（4.x 起核心方法改为 *Params 参数对象）。 -->
-		<PackageReference Include="Fido2" Version="4.3.1" />
+		<PackageReference Include="Fido2" Version="4.3.3" />
 		<PackageReference Include="NLog" Version="6.2.1" />
+		<!-- 显式锁定 System.Formats.Cbor 安全版本，修复 Fido2 传递依赖的已知漏洞 GHSA-vmv3-wvjp-wqpj -->
+		<PackageReference Include="System.Formats.Cbor" Version="9.0.24" />
 	</ItemGroup>
 
 	<ItemGroup>
