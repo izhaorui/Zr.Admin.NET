@@ -26,6 +26,7 @@ namespace ZR.Workflow
 			typeof(WfWebhook),
 			typeof(WfWebhookDelivery),
 			typeof(WfUserAgent),
+						typeof(WfCommonOpinion),
 		};
 
 		public string InitializeTenant(string tenantId)
