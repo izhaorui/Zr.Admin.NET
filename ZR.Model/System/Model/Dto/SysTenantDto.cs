@@ -65,6 +65,10 @@ namespace ZR.Model.System.Dto
         public DateTime? ExpireTime { get; set; }
         public string Remark { get; set; }
         public bool InitializeNow { get; set; } = true;
+        /// <summary>
+        /// 数据库不存在时是否自动创建。运维已预先建库时可设为 false，运行账号无需建库权限。
+        /// </summary>
+        public bool CreateDatabaseIfNotExists { get; set; } = true;
         public bool SeedFromMain { get; set; } = true;
         public bool EnableAfterInit { get; set; } = true;
         /// <summary>
@@ -99,6 +103,19 @@ namespace ZR.Model.System.Dto
         public bool CreateDatabaseIfNotExists { get; set; } = true;
         public bool SeedFromMain { get; set; } = true;
         public bool EnsureMainTenantRecord { get; set; } = false;
+    }
+
+    /// <summary>
+    /// 租户数据库配置预检结果，不包含连接串等敏感信息。
+    /// </summary>
+    public class TenantDbConfigCheckDto
+    {
+        public string TenantId { get; set; }
+        public string ConfigId { get; set; }
+        public int? DbType { get; set; }
+        public bool Configured { get; set; }
+        public bool Ready { get; set; }
+        public List<string> Issues { get; set; } = new();
     }
 
     /// <summary>

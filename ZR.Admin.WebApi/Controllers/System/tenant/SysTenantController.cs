@@ -172,6 +172,16 @@ namespace ZR.Admin.WebApi.Controllers.System.tenant
         }
 
         /// <summary>
+        /// 预检租户数据库配置（不返回连接串）。
+        /// </summary>
+        [HttpGet("db-config/check")]
+        [ActionPermissionFilter(Permission = "system:tenant:add")]
+        public IActionResult CheckDbConfig(string tenantId)
+        {
+            return SUCCESS(_sysTenantService.CheckTenantDbConfig(tenantId));
+        }
+
+        /// <summary>
         /// 修改租户
         /// </summary>
         /// <param name="dto"></param>

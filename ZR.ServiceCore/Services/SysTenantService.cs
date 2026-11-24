@@ -271,6 +271,16 @@ namespace ZR.ServiceCore.Services
             result.TenantId = tenantId;
             AppendStep(result, "validate", true, "参数校验通过");
 
+            if (string.Equals(tenantId, App.SystemDbConfigId, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new CustomException($"租户标识[{tenantId}]为系统库保留标识");
+            }
+
+            if (dto.TrialDays is > 365)
+            {
+                throw new CustomException("试用期天数不能超过365天");
+            }
+
             // 域名绑定：留空默认等于租户标识（即开即用）；提供则校验全局唯一
             var domain = string.IsNullOrWhiteSpace(dto.Domain) ? tenantId : dto.Domain.Trim();
             if (UserConstants.NOT_UNIQUE.Equals(CheckDomainUnique(domain, 0)))
@@ -295,7 +305,7 @@ namespace ZR.ServiceCore.Services
                 ContactPhone = dto.ContactPhone,
                 Domain = domain,
                 Logo = dto.Logo,
-                Status = dto.EnableAfterInit ? 0 : 1,
+                Status = 1,
                 ExpireTime = dto.ExpireTime,
                 DelFlag = DelFlagEnum.Normal,
                 Remark = dto.Remark,
@@ -312,12 +322,16 @@ namespace ZR.ServiceCore.Services
                 var initResult = InitializeTenant(new TenantInitializeDto
                 {
                     TenantId = tenantId,
-                    CreateDatabaseIfNotExists = true,
+                    CreateDatabaseIfNotExists = dto.CreateDatabaseIfNotExists,
                     SeedFromMain = dto.SeedFromMain,
                     EnsureMainTenantRecord = false
                 });
 
                 result.Steps.AddRange(initResult.Steps);
+            }
+            else
+            {
+                AppendStep(result, "skip-initialize", true, "未执行初始化，租户保持停用状态");
             }
 
             // 套餐分配：TrialDays>0 时开通即试用 Pro（到期后自动回落默认套餐），否则按默认套餐
@@ -326,11 +340,6 @@ namespace ZR.ServiceCore.Services
             var planRemark = "开通时自动分配默认套餐";
             if (dto.TrialDays is > 0)
             {
-                if (dto.TrialDays > 365)
-                {
-                    throw new CustomException("试用期天数不能超过365天");
-                }
-
                 var trialPlan = GetPlanByCode("pro");
                 if (trialPlan != null && trialPlan.Status == 0)
                 {
@@ -355,6 +364,21 @@ namespace ZR.ServiceCore.Services
             AppendStep(result, "assign-plan", true,
                 dto.TrialDays is > 0 ? $"已分配套餐[{planCode}]，试用期至{planEndTime:yyyy-MM-dd}" : "已分配默认套餐free");
 
+            if (dto.InitializeNow && dto.EnableAfterInit)
+            {
+                tenant.Status = 0;
+                tenant.Update_by = operatorName;
+                tenant.Update_time = DateTime.Now;
+                Update(tenant, it => new { it.Status, it.Update_by, it.Update_time });
+                CacheService.RemoveTenantActive(tenantId);
+                AppendStep(result, "enable-tenant", true, "数据库初始化完成，租户已启用");
+            }
+            else
+            {
+                AppendStep(result, "keep-disabled", true, "租户已创建但保持停用，请完成初始化后手动启用");
+            }
+
+            RemoveDomainMapCache();
             result.Success = true;
             result.Message = "租户开通完成";
             return result;
@@ -433,6 +457,62 @@ namespace ZR.ServiceCore.Services
 
             result.Success = true;
             result.Message = "租户初始化完成";
+            return result;
+        }
+
+        public TenantDbConfigCheckDto CheckTenantDbConfig(string tenantId)
+        {
+            EnsureTenantFeatureEnabled();
+
+            var normalizedTenantId = tenantId?.Trim();
+            var result = new TenantDbConfigCheckDto
+            {
+                TenantId = normalizedTenantId
+            };
+
+            if (string.IsNullOrWhiteSpace(normalizedTenantId))
+            {
+                result.Issues.Add("租户标识不能为空");
+                return result;
+            }
+
+            if (string.Equals(normalizedTenantId, App.SystemDbConfigId, StringComparison.OrdinalIgnoreCase))
+            {
+                result.Issues.Add($"租户标识[{normalizedTenantId}]为系统库保留标识");
+                return result;
+            }
+
+            var matches = App.OptionsSetting?.DbConfigs?
+                .Where(x => string.Equals(x.ConfigId?.Trim(), normalizedTenantId, StringComparison.OrdinalIgnoreCase))
+                .ToList() ?? new List<DbConfigs>();
+            result.Configured = matches.Count == 1;
+
+            if (matches.Count == 0)
+            {
+                result.Issues.Add("未配置对应的dbConfigs项，请修改配置并重启应用");
+                return result;
+            }
+
+            if (matches.Count > 1)
+            {
+                result.Issues.Add("dbConfigs中存在重复ConfigId");
+                return result;
+            }
+
+            var config = matches[0];
+            result.ConfigId = config.ConfigId;
+            result.DbType = config.DbType;
+            if (string.IsNullOrWhiteSpace(config.Conn))
+            {
+                result.Issues.Add("连接串不能为空");
+            }
+
+            if (config.DbType != 0 && config.DbType != 1 && config.DbType != 3 && config.DbType != 4)
+            {
+                result.Issues.Add($"不支持的DbType[{config.DbType}]");
+            }
+
+            result.Ready = result.Issues.Count == 0;
             return result;
         }
 

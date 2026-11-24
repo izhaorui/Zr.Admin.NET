@@ -75,6 +75,13 @@ namespace ZR.ServiceCore.Services
 		TenantLifecycleResult InitializeTenant(TenantInitializeDto dto);
 
 		/// <summary>
+		/// 预检租户数据库配置，不返回连接串等敏感信息。
+		/// </summary>
+		/// <param name="tenantId">租户标识</param>
+		/// <returns>脱敏后的配置状态</returns>
+		TenantDbConfigCheckDto CheckTenantDbConfig(string tenantId);
+
+		/// <summary>
 		/// 租户停服
 		/// </summary>
 		/// <param name="tenantId"></param>

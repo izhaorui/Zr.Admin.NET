@@ -32,6 +32,7 @@ namespace ZR.ServiceCore.SqlSugar
 
             var options = App.OptionsSetting;
             List<DbConfigs> dbConfigs = options.DbConfigs;
+            ValidateDbConfigs(dbConfigs);
 
             var iocList = new List<IocConfig>();
             foreach (var item in dbConfigs)
@@ -93,6 +94,43 @@ namespace ZR.ServiceCore.SqlSugar
 
             // 注意：全量"迁移 + 种子数据"已不再耦合进 Web 启动主链路，改由 CLI 参数 --initdb 显式触发
             // （见 Program.cs 的 --initdb 分支），避免每次启动被阻塞/拖慢。此处仅保留幂等补列。
+        }
+
+        private static void ValidateDbConfigs(List<DbConfigs> dbConfigs)
+        {
+            if (dbConfigs == null || dbConfigs.Count == 0)
+            {
+                throw new InvalidOperationException("dbConfigs不能为空，至少需要配置系统库ConfigId=\"0\"");
+            }
+
+            var emptyConfig = dbConfigs.FirstOrDefault(x =>
+                string.IsNullOrWhiteSpace(x?.ConfigId) || string.IsNullOrWhiteSpace(x?.Conn));
+            if (emptyConfig != null)
+            {
+                throw new InvalidOperationException("dbConfigs中的ConfigId和Conn不能为空");
+            }
+
+            var duplicateConfigId = dbConfigs
+                .GroupBy(x => x.ConfigId.Trim(), StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault(x => x.Count() > 1);
+            if (duplicateConfigId != null)
+            {
+                throw new InvalidOperationException($"dbConfigs中ConfigId[{duplicateConfigId.Key}]重复");
+            }
+
+            if (!dbConfigs.Any(x =>
+                    string.Equals(x.ConfigId.Trim(), App.SystemDbConfigId, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException($"dbConfigs缺少系统库ConfigId=\"{App.SystemDbConfigId}\"");
+            }
+
+            var invalidDbType = dbConfigs.FirstOrDefault(x =>
+                x.DbType != 0 && x.DbType != 1 && x.DbType != 3 && x.DbType != 4);
+            if (invalidDbType != null)
+            {
+                throw new InvalidOperationException(
+                    $"dbConfigs中ConfigId[{invalidDbType.ConfigId}]的DbType[{invalidDbType.DbType}]不受支持");
+            }
         }
 
         /// <summary>
