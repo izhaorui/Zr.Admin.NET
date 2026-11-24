@@ -26,5 +26,15 @@ namespace ZR.Workflow.Model
         /// <summary>是否启用：1=启用 0=停用（停用后引用它的节点不再投递）</summary>
         [SugarColumn(IsNullable = false, DefaultValue = "1")]
         public int Enabled { get; set; } = 1;
+
+        /// <summary>最大重试次数（投递记录创建时快照到 WfWebhookDelivery.MaxRetry，超限进入死信）；默认 5</summary>
+        [SugarColumn(IsNullable = false, DefaultValue = "5")]
+        public int MaxRetry { get; set; } = 5;
+
+        /// <summary>默认最大重试次数：当 <see cref="MaxRetry"/> 未配置或非法（&lt;1）时的兜底值</summary>
+        public const int DefaultMaxRetry = 5;
+
+        /// <summary>生效的最大重试次数：&lt;1 视为未配置，统一回退到 <see cref="DefaultMaxRetry"/></summary>
+        public int EffectiveMaxRetry => MaxRetry < 1 ? DefaultMaxRetry : MaxRetry;
     }
 }

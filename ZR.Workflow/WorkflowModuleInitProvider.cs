@@ -131,6 +131,14 @@ namespace ZR.Workflow
                 // —— 流程中心（运行态）——
                 new(Name: "数据面板", Path: "dashboard", Component: "workflow/dashboard/index", Perms: "workflow:instance:list", OrderNum: 0, RouteName: "WfDashboard", Category: 1, Icon: "dashboard",
                     Buttons: []),
+                // 流程监控大屏：在途耗时分析 + 待办积压瓶颈，复用实例列表权限（只读统计，管理员接口内按 IsAdmin 收敛全局/本人范围）。
+                // OrderNum 取 9 排在末位：本种子只补插缺失菜单、不回写老库已有序号，取 1 会与"我发起的"同序号导致排序不稳。
+                new(Name: "流程监控", Path: "monitor", Component: "workflow/monitor/index", Perms: "workflow:instance:list", OrderNum: 9, RouteName: "WfMonitor", Category: 1, Icon: "monitor",
+                    Buttons: []),
+                // Webhook 死信管理：重试耗尽进入 Dead 状态的投递记录，支持查看 Payload / 单条重试 / 批量重试。
+                // 权限复用 workflow:webhook:list（查阅）和 workflow:webhook:edit（重试），与 Webhook 配置页一致。
+                new(Name: "Webhook死信", Path: "deadLetter", Component: "workflow/deadLetter/index", Perms: "workflow:webhook:list", OrderNum: 10, RouteName: "WfWebhookDeadLetter", Category: 1, Icon: "warning",
+                    Buttons: []),
                 new(Name: "我发起的", Path: "my", Component: "workflow/instance/index", Perms: "workflow:instance:list", OrderNum: 1, Category: 1, Icon: "guide",
                     Buttons: [
                         new("发起", "workflow:instance:start"),

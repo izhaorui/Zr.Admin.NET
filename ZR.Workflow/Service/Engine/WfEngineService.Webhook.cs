@@ -56,7 +56,7 @@ namespace ZR.Workflow.Service
                 Status = (int)WfWebhookDeliveryStatus.Pending,
                 Processing = 0,
                 RetryCount = 0,
-                MaxRetry = 5,
+                MaxRetry = cfg.EffectiveMaxRetry,
                 Create_time = DateTime.Now
             };
             Context.Insertable(delivery).ExecuteCommand();

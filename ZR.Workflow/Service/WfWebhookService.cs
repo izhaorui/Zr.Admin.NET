@@ -33,6 +33,7 @@ namespace ZR.Workflow.Service
                 throw new CustomException(ResultCode.CUSTOM_ERROR, "该回调地址已存在", null);
             if (parm.Enabled == 0) parm.Enabled = 0; // 允许显式停用
             parm.Enabled = parm.Enabled == 0 ? 0 : 1;
+            if (parm.MaxRetry < 1) parm.MaxRetry = WfWebhook.DefaultMaxRetry; // 兜底：非法值回退默认值
             var entity = parm.ToCreate(App.HttpContext);
             return InsertReturnEntity(entity);
         }
@@ -49,6 +50,7 @@ namespace ZR.Workflow.Service
             existing.Url = parm.Url;
             existing.Remark = parm.Remark;
             existing.Enabled = parm.Enabled == 0 ? 0 : 1;
+            existing.MaxRetry = parm.MaxRetry < 1 ? WfWebhook.DefaultMaxRetry : parm.MaxRetry;
             existing.ToUpdate(App.HttpContext);
             return Update(existing, true, "修改 Webhook 配置");
         }
