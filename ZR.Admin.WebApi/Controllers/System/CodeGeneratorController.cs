@@ -18,7 +18,7 @@ namespace ZR.Admin.WebApi.Controllers
     [ApiExplorerSettings(GroupName = "sys")]
     public class CodeGeneratorController : BaseController
     {
-        private readonly CodeGeneraterService _CodeGeneraterService = new CodeGeneraterService();
+        private readonly ICodeGeneraterService _CodeGeneraterService;
         private NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
         private readonly IGenTableService GenTableService;
         private readonly IGenTableColumnService GenTableColumnService;
@@ -28,6 +28,7 @@ namespace ZR.Admin.WebApi.Controllers
         private readonly ISysAiService SysAiService;
 
         public CodeGeneratorController(
+            ICodeGeneraterService codeGeneraterService,
             IGenTableService genTableService,
             IGenTableColumnService genTableColumnService,
             IWebHostEnvironment webHostEnvironment,
@@ -35,6 +36,7 @@ namespace ZR.Admin.WebApi.Controllers
             ISysMenuService sysMenuService,
             ISysAiService sysAiService)
         {
+            _CodeGeneraterService = codeGeneraterService;
             GenTableService = genTableService;
             GenTableColumnService = genTableColumnService;
             WebHostEnvironment = webHostEnvironment;
@@ -482,19 +484,41 @@ namespace ZR.Admin.WebApi.Controllers
                 dto.GenCodePath = Path.Combine(dto.ZipPath, DateTime.Now.ToString("yyyyMMdd"));
             }
 
-            //写入文件
+            //写入文件（根据覆盖策略处理已存在文件）
+            var conflictFiles = new List<string>();
             foreach (var item in dto.GenCodes)
             {
                 item.Path = Path.Combine(dto.GenCodePath, item.Path);
+                bool exists = global::System.IO.File.Exists(item.Path);
+
+                if (exists)
+                {
+                    conflictFiles.Add(item.Path);
+                    switch (dto.OverwriteMode)
+                    {
+                        case GenFileOverwriteMode.Skip:
+                            logger.Warn($"代码生成跳过已存在文件（覆盖策略=Skip）：{item.Path}");
+                            continue;
+                        case GenFileOverwriteMode.Backup:
+                            var bakPath = item.Path + ".bak";
+                            global::System.IO.File.Copy(item.Path, bakPath, overwrite: true);
+                            logger.Info($"代码生成备份已存在文件：{item.Path} → {bakPath}");
+                            break;
+                        case GenFileOverwriteMode.Overwrite:
+                            logger.Warn($"代码生成覆盖已存在文件（覆盖策略=Overwrite）：{item.Path}");
+                            break;
+                    }
+                }
                 FileUtil.WriteAndSave(item.Path, item.Content);
+            }
+            if (conflictFiles.Count > 0)
+            {
+                logger.Info($"代码生成文件冲突：共{conflictFiles.Count}个文件已存在，策略={dto.OverwriteMode}，文件清单=[{string.Join(", ", conflictFiles)}]");
             }
             if (dto.GenTable.GenType != "1")
             {
-                var fullPath = Path.Combine(WebHostEnvironment.WebRootPath, "Generatecode", zipReturnFileName);
-
-                //压缩文件
+                // 同步压缩（ZipFile.CreateFromDirectory 阻塞完成后才返回，无需 Sleep）
                 FileUtil.ZipGenCode(dto.ZipPath, dto.GenCodePath, zipReturnFileName);
-                Thread.Sleep(1000);
             }
             return SUCCESS(new { path = "/Generatecode/" + zipReturnFileName, fileName = dto.ZipFileName });
         }

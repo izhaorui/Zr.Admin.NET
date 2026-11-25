@@ -3,6 +3,19 @@ using ZR.Model.System.Generate;
 
 namespace ZR.CodeGenerator.Model
 {
+    /// <summary>
+    /// 生成文件覆盖策略
+    /// </summary>
+    public enum GenFileOverwriteMode
+    {
+        /// <summary>已存在则跳过（默认，最安全）</summary>
+        Skip = 0,
+        /// <summary>直接覆盖</summary>
+        Overwrite = 1,
+        /// <summary>覆盖前备份为 .bak</summary>
+        Backup = 2,
+    }
+
     public class GenerateDto
     {
         /// <summary>
@@ -61,6 +74,10 @@ namespace ZR.CodeGenerator.Model
         /// uniapp存储路径
         /// </summary>
         public string AppVuePath { get; set; } = "ZRAdminn-app";
+        /// <summary>
+        /// 文件覆盖策略（默认 Skip，避免冲掉开发者手写代码）
+        /// </summary>
+        public GenFileOverwriteMode OverwriteMode { get; set; } = GenFileOverwriteMode.Skip;
         #endregion
         public ReplaceDto ReplaceDto { get; set; }
     }

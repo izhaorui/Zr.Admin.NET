@@ -1,4 +1,5 @@
 ﻿using Infrastructure;
+using Infrastructure.Attribute;
 using Infrastructure.Model;
 using SqlSugar;
 using System.Collections.Generic;
@@ -8,7 +9,8 @@ using ZR.Model;
 
 namespace ZR.CodeGenerator.Service
 {
-    public class CodeGeneraterService : DbProvider
+    [AppService(ServiceType = typeof(ICodeGeneraterService), ServiceLifetime = LifeTime.Transient)]
+    public class CodeGeneraterService : DbProvider, ICodeGeneraterService
     {
         /// <summary>
         /// 获取所有数据库名

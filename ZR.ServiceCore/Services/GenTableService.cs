@@ -135,13 +135,14 @@ namespace ZR.ServiceCore.Services
         }
 
         /// <summary>
-        /// 获取表数据
+        /// 按表名数组获取代码生成表配置
         /// </summary>
-        /// <param name="tableNames"></param>
+        /// <param name="tableNames">表名数组</param>
         /// <returns></returns>
         public List<GenTable> SelectDbTableListByNamess(string[] tableNames)
         {
-            throw new NotImplementedException();
+            if (tableNames == null || tableNames.Length == 0) return new List<GenTable>();
+            return Queryable().Where(f => tableNames.Contains(f.TableName)).ToList();
         }
 
         public int UpdateGenTable(GenTable genTable)
