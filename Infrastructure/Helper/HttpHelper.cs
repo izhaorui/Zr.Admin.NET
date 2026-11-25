@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -277,12 +279,17 @@ namespace Infrastructure
         /// <summary>
         /// 下载文件为二进制字节数组，带大小上限与超时保护。用于 AI 附件（图片/文档）解析前的取数。
         /// 超出 maxBytes 或下载失败/超时抛出 InvalidOperationException，由调用方降级处理（如"仅列文件名"）。
+        /// 下载前强制校验 URL 安全性（SSRF 防护），不安全地址直接拒绝。
         /// </summary>
         /// <param name="url">完整 http(s) 地址</param>
         /// <param name="timeOut">超时秒数，默认 30</param>
         /// <param name="maxBytes">字节上限，默认 20MB；超过直接拒绝，避免大文件拖垮 AI 请求</param>
         public static async Task<byte[]> HttpDownloadBytesAsync(string url, int timeOut = 30, int maxBytes = 20 * 1024 * 1024)
         {
+            // SSRF 防护：下载前校验 URL 协议与目标地址（含 DNS rebinding 拦截）
+            if (!IsUrlSafeForOutbound(url))
+                throw new InvalidOperationException($"拒绝下载不安全的 URL：{url}");
+
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             using var cts = new CancellationTokenSource(timeOut * 1000);
             using var response = await SharedClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
@@ -308,6 +315,74 @@ namespace Infrastructure
                 ms.Write(buffer, 0, read);
             }
             return ms.ToArray();
+        }
+
+        /// <summary>
+        /// SSRF 防护：校验 URL 是否可安全发起外发请求。
+        /// 仅允许 http/https 协议；对域名主机会解析 DNS 后逐个校验实际 IP，
+        /// 拒绝回环、内网、链路本地（含 169.254.169.254 云元数据）、CGNAT、组播与保留地址。
+        /// 解析失败返回 false（fail-closed）。
+        /// </summary>
+        public static bool IsUrlSafeForOutbound(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return false;
+            try
+            {
+                var uri = new Uri(url);
+                if (uri.Scheme != "https" && uri.Scheme != "http") return false;
+                return !IsBlockedHost(uri.Host);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool IsBlockedHost(string host)
+        {
+            if (string.IsNullOrWhiteSpace(host)) return true;
+            var h = host.Trim().Trim('[', ']');
+            if (h.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return true;
+            if (h.EndsWith(".local", StringComparison.OrdinalIgnoreCase)) return true;
+
+            if (IPAddress.TryParse(h, out var ip))
+                return IsBlockedIp(ip);
+
+            // DNS rebinding 防护：域名解析后逐个校验实际 IP
+            try
+            {
+                foreach (var addr in Dns.GetHostAddresses(h))
+                {
+                    if (IsBlockedIp(addr)) return true;
+                }
+            }
+            catch
+            {
+                // DNS 解析失败按拒绝处理（fail-closed）
+                return true;
+            }
+            return false;
+        }
+
+        private static bool IsBlockedIp(IPAddress ip)
+        {
+            if (IPAddress.IsLoopback(ip)) return true;
+            if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+
+            if (ip.AddressFamily == AddressFamily.InterNetwork)
+            {
+                var b = ip.GetAddressBytes();
+                if (b[0] == 0 || b[0] == 10 || b[0] == 127) return true;
+                if (b[0] == 100 && b[1] >= 64 && b[1] <= 127) return true; // 100.64.0.0/10 CGNAT
+                if (b[0] == 169 && b[1] == 254) return true;               // 169.254.0.0/16 链路本地/云元数据
+                if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true;  // 172.16.0.0/12
+                if (b[0] == 192 && b[1] == 168) return true;               // 192.168.0.0/16
+                return b[0] >= 224; // 224/4 组播 / 240/4 保留 / 255.255.255.255 广播
+            }
+
+            if (ip.IsIPv6LinkLocal || ip.IsIPv6Multicast) return true;
+            var fb = ip.GetAddressBytes()[0];
+            return fb == 0xFC || fb == 0xFD; // fc00::/7 Unique Local Address
         }
 
         /// <summary>

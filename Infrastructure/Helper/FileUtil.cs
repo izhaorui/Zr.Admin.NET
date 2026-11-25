@@ -45,6 +45,7 @@ namespace Infrastructure
         /// <summary>
         /// 判断 targetPath 是否位于 rootPath 目录之内（含 rootPath 自身）。
         /// 用于阻断 ../ 与绝对路径造成的越界读写（上传落盘、文件下载等入口都要过一遍）。
+        /// 对已存在的文件/目录会解析符号链接/交接点后再校验，防 junction 绕过。
         /// </summary>
         public static bool IsPathUnder(string rootPath, string targetPath)
         {
@@ -57,17 +58,59 @@ namespace Infrastructure
             {
                 var root = Path.GetFullPath(rootPath);
                 var target = Path.GetFullPath(targetPath);
-                var relative = Path.GetRelativePath(root, target);
 
-                return !Path.IsPathRooted(relative)
-                    && relative != ".."
-                    && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
-                    && !relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal);
+                if (!IsRelativeUnder(root, target))
+                    return false;
+
+                // 符号链接/交接点（junction）解析：
+                // Path.GetFullPath 不解析符号链接，攻击者可能在 wwwroot 下创建
+                // 交接点 wwwroot\link → C:\sensitive 来绕过路径约束。
+                if (File.Exists(target) || Directory.Exists(target))
+                {
+                    var resolved = TryResolveLinkTarget(target);
+                    if (resolved != null)
+                    {
+                        // 重新校验解析后的真实路径
+                        if (!IsRelativeUnder(root, resolved))
+                            return false;
+                    }
+                }
+
+                return true;
             }
             catch (Exception)
             {
                 // 含非法字符等无法解析的路径，一律按越界处理
                 return false;
+            }
+        }
+
+        private static bool IsRelativeUnder(string root, string target)
+        {
+            var relative = Path.GetRelativePath(root, target);
+            return !Path.IsPathRooted(relative)
+                && relative != ".."
+                && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                && !relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal);
+        }
+
+        /// <summary>
+        /// 解析路径的最终符号链接/交接点目标（递归解析所有层）。
+        /// 解析失败或路径不存在时返回 null。
+        /// </summary>
+        private static string TryResolveLinkTarget(string path)
+        {
+            try
+            {
+                FileSystemInfo fsi = Directory.Exists(path)
+                    ? new DirectoryInfo(path)
+                    : new FileInfo(path);
+                var target = fsi.ResolveLinkTarget(true);
+                return target?.FullName;
+            }
+            catch
+            {
+                return null;
             }
         }
 

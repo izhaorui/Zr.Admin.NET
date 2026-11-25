@@ -164,19 +164,51 @@ namespace Infrastructure.AI
         private static bool IsHostAllowed(string host, AiOptions options)
         {
             var allowed = options?.AttachmentDownloadAllowedHosts;
-            if (allowed == null || allowed.Count == 0) return true;
+            if (allowed == null || allowed.Count == 0)
+            {
+                // 未配置白名单：管理员应配置 AttachmentDownloadAllowedHosts 以限制 AI 可访问的外部域名
+                return true;
+            }
             return allowed.Any(h => string.Equals((h ?? "").Trim(), host, StringComparison.OrdinalIgnoreCase));
         }
 
+        /// <summary>
+        /// 判断主机是否为回环/内网/保留地址。对域名会解析 DNS 后逐个校验实际 IP（DNS rebinding 防护）。
+        /// </summary>
         private static bool IsLoopbackOrPrivate(string host)
         {
             if (string.IsNullOrWhiteSpace(host)) return true;
             if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase)) return true;
-            if (!IPAddress.TryParse(host, out var ip))
+            if (host.EndsWith(".local", StringComparison.OrdinalIgnoreCase)) return true;
+
+            // 字符串 IP 检查（如 10.0.0.1、127.0.0.1）
+            if (IPAddress.TryParse(host, out var ip))
             {
-                return host.EndsWith(".local", StringComparison.OrdinalIgnoreCase);
+                if (IPAddress.IsLoopback(ip)) return true;
+                return IsPrivateOrBlockedIp(ip);
             }
-            if (IPAddress.IsLoopback(ip)) return true;
+
+            // DNS rebinding 防护：域名解析后逐个校验实际 IP
+            // （攻击者可能将合法域名解析到内网地址，绕过宿字检查）
+            try
+            {
+                foreach (var addr in Dns.GetHostAddresses(host))
+                {
+                    if (IPAddress.IsLoopback(addr)) return true;
+                    if (IsPrivateOrBlockedIp(addr)) return true;
+                }
+            }
+            catch
+            {
+                // DNS 解析失败按拒绝处理（fail-closed）
+                return true;
+            }
+            return false;
+        }
+
+        private static bool IsPrivateOrBlockedIp(IPAddress ip)
+        {
+            if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
             var bytes = ip.GetAddressBytes();
             if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && bytes.Length >= 4)
             {
