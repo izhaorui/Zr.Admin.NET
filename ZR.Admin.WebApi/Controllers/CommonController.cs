@@ -270,21 +270,17 @@ namespace ZR.Admin.WebApi.Controllers
             return DownFile(fullPath, fileName);
         }
 
+        #if DEBUG
         /// <summary>
-        /// 初始化种子数据
+        /// 初始化种子数据（仅 Debug 编译可见，Release 完全不注册）
         /// </summary>
         /// <param name="clean">是否清空数据</param>
-        /// <returns></returns>
         [HttpGet]
         [AllowAnonymous]
         [ActionPermissionFilter(Permission = "common")]
         [Log(BusinessType = BusinessType.INSERT, Title = "初始化数据")]
         public IActionResult InitSeedData(bool clean = false)
         {
-            if (!WebHostEnvironment.IsDevelopment())
-            {
-                return ToResponse(ResultCode.CUSTOM_ERROR, "导入数据失败，请在开发模式下初始化");
-            }
             var path = Path.Combine(WebHostEnvironment.WebRootPath, "data.xlsx");
             SeedDataService seedDataService = new();
             var result = seedDataService.InitSeedData(path, clean);
@@ -301,19 +297,14 @@ namespace ZR.Admin.WebApi.Controllers
         }
 
         /// <summary>
-        /// 
+        /// 更新种子数据（仅 Debug 编译可见，Release 完全不注册）
         /// </summary>
-        /// <returns></returns>
         [HttpGet]
         [AllowAnonymous]
         [ActionPermissionFilter(Permission = "common")]
         [Log(BusinessType = BusinessType.INSERT, Title = "初始化数据")]
         public IActionResult UpdateSeedData()
         {
-            if (!WebHostEnvironment.IsDevelopment())
-            {
-                return ToResponse(ResultCode.CUSTOM_ERROR, "导入数据失败，请在开发模式下初始化");
-            }
             var path = Path.Combine(WebHostEnvironment.WebRootPath, "data.xlsx");
             SeedDataService seedDataService = new();
 
@@ -329,5 +320,6 @@ namespace ZR.Admin.WebApi.Controllers
                 result5
             });
         }
+#endif
     }
 }
