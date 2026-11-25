@@ -1,7 +1,21 @@
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using ZR.Workflow.Helper;
+
 namespace ZR.Workflow.Service
 {
     public partial class WfEngineService
     {
+        /// <summary>
+        /// Webhook 投递专用 HttpClient：禁用自动重定向（防 SSRF 内网跳板），独立于 HttpHelper 的共享实例。
+        /// </summary>
+        private static readonly HttpClient _webhookHttpClient = new HttpClient(
+            new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(15) })
+        {
+            Timeout = TimeSpan.FromSeconds(30)
+        };
+
         #region 节点事件钩子（Webhook）
 
         /// <summary>
@@ -80,6 +94,15 @@ namespace ZR.Workflow.Service
                 .Take(200)
                 .ToList();
 
+            if (due.Count == 0) return;
+
+            // 批量加载 Webhook 配置（获取 Secret 用于 HMAC 签名）
+            var webhookIds = due.Select(d => d.WebhookId).Distinct().ToList();
+            var webhookCfgs = Context.Queryable<WfWebhook>()
+                .Where(it => webhookIds.Contains(it.WebhookId))
+                .ToList()
+                .ToDictionary(it => it.WebhookId);
+
             foreach (var d in due)
             {
                 long id = d.DeliveryId;
@@ -100,8 +123,9 @@ namespace ZR.Workflow.Service
 
                 try
                 {
-                    // 投递到 Webhook 端点（受保护虚拟方法，便于测试注入成功/失败/计数）
-                    SendWebhook(d.HookUrl, d.Payload ?? "{}");
+                    // 投递到 Webhook 端点（含 SSRF 校验 + HMAC 签名）
+                    webhookCfgs.TryGetValue(d.WebhookId, out var cfg);
+                    SendWebhook(d.HookUrl, d.Payload ?? "{}", cfg?.Secret);
                     // 抢占到 → 投递成功：置 Sent
                     Context.Updateable<WfWebhookDelivery>()
                         .SetColumns(it => new WfWebhookDelivery
@@ -154,12 +178,52 @@ namespace ZR.Workflow.Service
         }
 
         /// <summary>
-        /// 向 Webhook 端点投递 payload（POST JSON）。抽出为受保护虚拟方法，便于单元测试通过子类重写注入成功/失败/计数。
-        /// 默认实现走框架 HttpHelper；投递异常直接向上抛，由 RetryWebhookDeliveries 统一处理为退避/死信。
+        /// 向 Webhook 端点投递 payload（POST JSON）。抽出为受保护虚拟方法，便于单元测试注入成功/失败/计数。
+        /// 内置 SSRF 防护（仅公网 http/https，拒绝回环/内网/CGNAT/云元数据）、
+        /// 禁止 HTTP 重定向（防内网跳板），可选 HMAC-SHA256 签名（X-Signature / X-Timestamp 头）。
+        /// 投递异常直接向上抛，由 RetryWebhookDeliveries 统一处理退避/死信。
         /// </summary>
-        protected virtual void SendWebhook(string url, string body)
+        protected virtual void SendWebhook(string url, string body, string secret = null)
         {
-            HttpHelper.HttpPostAsync(url, body, "application/json").GetAwaiter().GetResult();
+            // ① SSRF 防护：仅允许公网 http/https，拒绝回环/内网/链路本地/云元数据/CGNAT
+            if (!WfAttachmentHelper.IsUrlSafeToFetch(url))
+            {
+                throw new InvalidOperationException($"Webhook URL 校验失败：{url}（仅支持公网 http/https，不允许指向内网、回环或保留地址）");
+            }
+
+            // ② 构建 HMAC 签名头（若有配置 Secret）
+            var headers = new Dictionary<string, string>();
+            if (!string.IsNullOrEmpty(secret))
+            {
+                var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString();
+                var signature = ComputeHmacSha256(body, secret);
+                headers["X-Timestamp"] = timestamp;
+                headers["X-Signature"] = $"t={timestamp},v1={signature}";
+            }
+
+            // ③ 用无重定向的专用 HttpClient 投递（禁用 AutoRedirect 防 SSRF 内网跳板）
+            using var request = new HttpRequestMessage(HttpMethod.Post, url)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json")
+            };
+            foreach (var h in headers)
+            {
+                request.Headers.TryAddWithoutValidation(h.Key, h.Value);
+            }
+
+            var response = _webhookHttpClient.SendAsync(request).GetAwaiter().GetResult();
+            response.EnsureSuccessStatusCode();
+        }
+
+        /// <summary>
+        /// 计算 HMAC-SHA256 的 Base64 编码（供 X-Signature 头使用）。
+        /// 接收方使用同样的 Secret 对请求体算 HMAC 并比对，即可验证来源与完整性。
+        /// </summary>
+        private static string ComputeHmacSha256(string body, string secret)
+        {
+            using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
+            var hash = hmac.ComputeHash(Encoding.UTF8.GetBytes(body));
+            return Convert.ToBase64String(hash);
         }
 
         #endregion

@@ -17,13 +17,23 @@ namespace ZR.Workflow.Controllers
         }
 
         /// <summary>
-        /// Webhook 配置列表(设计器下拉选择也会使用)
+        /// Webhook 配置列表（管理页）
         /// </summary>
         [HttpGet("list")]
-        [ActionPermissionFilter(Permission = "common")]
+        [ActionPermissionFilter(Permission = "workflow:webhook:list")]
         public IActionResult QueryList([FromQuery] WfWebhook parm)
         {
             return SUCCESS(_service.GetList(parm));
+        }
+
+        /// <summary>
+        /// Webhook 下拉选择器（设计器节点面板使用，仅返回 id/name/url，不含 Secret）
+        /// </summary>
+        [HttpGet("selector")]
+        [ActionPermissionFilter(Permission = "common")]
+        public IActionResult Selector()
+        {
+            return SUCCESS(_service.GetSelectorList());
         }
 
         /// <summary>

@@ -31,6 +31,10 @@ namespace ZR.Workflow.Model
         [SugarColumn(IsNullable = false, DefaultValue = "5")]
         public int MaxRetry { get; set; } = 5;
 
+        /// <summary>HMAC 签名密钥：不为空时发送 Webhook 会附加 X-Signature / X-Timestamp 头，接收方可用相同算法验证请求来源与完整性</summary>
+        [SugarColumn(Length = 256, IsNullable = true)]
+        public string Secret { get; set; }
+
         /// <summary>默认最大重试次数：当 <see cref="MaxRetry"/> 未配置或非法（&lt;1）时的兜底值</summary>
         public const int DefaultMaxRetry = 5;
 
