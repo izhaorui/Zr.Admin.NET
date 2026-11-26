@@ -1206,7 +1206,9 @@ namespace ZR.ServiceCore.Services
                 return string.Empty;
             }
 
-            var content = $"⚠️ 账号异地登录提醒\n\n检测到您的账号发生异地登录，请确认是否为本人操作：\n\n账号：{user.UserName}\n本次地点：{currentLocation}\n上次地点：{previousLocation}\n登录 IP：{currentLoginIp}\n\n如非本人操作，请立即修改密码！";
+            // 地点保留省-市明文：这是本人判断"是否自己登录"的唯一有效依据，脱敏后提醒失去意义。
+            // IP 仅保留前两段：完整 IP 属可复用标识，消息会落库到系统消息，无需明文展示即可判断。
+            var content = $"账号异地登录提醒\n\n检测到您的账号发生异地登录，请确认是否为本人操作：\n\n账号：{user.UserName}\n本次地点：{currentLocation}\n上次地点：{previousLocation}\n登录 IP：{MaskUtil.MaskIp(currentLoginIp)}\n\n如非本人操作，请立即修改密码！";
             sysUserMsgService.AddSysUserMsg(user.UserId, content, UserMsgType.SYSTEM);
             return content;
         }
