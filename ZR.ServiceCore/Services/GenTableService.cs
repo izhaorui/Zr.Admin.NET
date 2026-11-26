@@ -187,6 +187,12 @@ namespace ZR.ServiceCore.Services
                     column.Update_by = genTable.Update_by;
                     column.ColumnComment = prevColumn.ColumnComment;
                     column.Remark = prevColumn.Remark;
+                    // 同步数据库时保留已配置的验证规则，避免被新表结构默认值覆盖
+                    column.ValidationType = prevColumn.ValidationType;
+                    column.RegexPattern = prevColumn.RegexPattern;
+                    column.ValidationMin = prevColumn.ValidationMin;
+                    column.ValidationMax = prevColumn.ValidationMax;
+                    column.ValidationMinLength = prevColumn.ValidationMinLength;
 
                     if (column.IsList)
                     {
@@ -302,6 +308,12 @@ namespace ZR.ServiceCore.Services
                     it.IsSort,//
                     it.IsExport,
                     it.AutoFillType,
+                    // 验证规则：不加入白名单会导致前端提交后静默丢失
+                    it.ValidationType,
+                    it.RegexPattern,
+                    it.ValidationMin,
+                    it.ValidationMax,
+                    it.ValidationMinLength,
                 })
                 .ExecuteCommand();
         }

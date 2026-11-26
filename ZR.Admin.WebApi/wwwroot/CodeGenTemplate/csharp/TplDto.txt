@@ -50,6 +50,7 @@ $end
 $if(item.CsharpType == "long" && replaceDto.useSnowflakeId == true && item.IsPk)
         [JsonConverter(typeof(ValueToStringConverter))]
 $end
+$* 校验规则统一由下方 FluentValidation 验证器生成，DTO 不再挂 DataAnnotations，避免两套规则重复触发 *$
         public $item.CsharpType$item.RequiredStr $item.CsharpField { get; set; }
 
 $end
@@ -93,11 +94,32 @@ $else
 $set(vLabelName = item.CsharpField)
 $end
 $if(item.CsharpType == "string")
-$if(item.IsRequired)
+$* 自增主键由数据库生成不做必填校验；其余必填字段（含可编辑的字符串主键）仍需校验 *$
+$if(item.IsRequired && item.IsIncrement == false)
             RuleFor(x => x.$item.CsharpField).NotEmpty().WithMessage("$vLabelName不能为空");
 $end
-$if(tool.HasStringMaxLength(item.ColumnType))
-            RuleFor(x => x.$item.CsharpField).MaximumLength($tool.GetStringColumnMaxLength(item.ColumnType)).WithMessage("$vLabelName长度不能超过$tool.GetStringColumnMaxLength(item.ColumnType)个字符");
+$if(tool.HasMaxLength(item))
+            RuleFor(x => x.$item.CsharpField).MaximumLength($tool.GetMaxLength(item)).WithMessage("$vLabelName长度不能超过$tool.GetMaxLength(item)个字符");
+$end
+$if(tool.HasMinLength(item))
+            RuleFor(x => x.$item.CsharpField).MinimumLength($tool.GetMinLength(item)).WithMessage("$vLabelName长度不能少于$tool.GetMinLength(item)个字符");
+$end
+$if(tool.CheckValidationType(item, "Email"))
+            RuleFor(x => x.$item.CsharpField).EmailAddress().WithMessage("$vLabelName格式不正确");
+$end
+$if(tool.CheckValidationType(item, "Phone") || tool.CheckValidationType(item, "IdCard"))
+$if(tool.HasValidationRegex(item))
+            RuleFor(x => x.$item.CsharpField).Matches(@"$tool.GetCSharpRegex(item)").WithMessage("$vLabelName格式不正确");
+$end
+$end
+$if(tool.CheckValidationType(item, "Url"))
+$* Must 谓词不会跳过 null（DataAnnotations 的 UrlAttribute 会跳过），必须显式 When 跳过空值，否则非必填 URL 留空会报格式错误 *$
+            RuleFor(x => x.$item.CsharpField).Must(x => Uri.TryCreate(x, UriKind.Absolute, out var uri) && (uri.Scheme == "http" || uri.Scheme == "https")).When(x => !string.IsNullOrWhiteSpace(x.$item.CsharpField)).WithMessage("$vLabelName格式不正确");
+$end
+$if(tool.CheckValidationType(item, "Regex"))
+$if(tool.HasValidationRegex(item))
+            RuleFor(x => x.$item.CsharpField).Matches(@"$tool.GetCSharpRegex(item)").WithMessage("$vLabelName格式不正确");
+$end
 $end
 $elseif(item.htmlType == "selectMulti")
 $if(item.IsRequired)
@@ -106,6 +128,16 @@ $end
 $elseif(item.CsharpType == "DateTime")
 $if(item.IsRequired)
             RuleFor(x => x.$item.CsharpField).NotNull().WithMessage("$vLabelName不能为空");
+$end
+$elseif(tool.IsNumericType(item.CsharpType))
+$if(item.IsRequired)
+            RuleFor(x => x.$item.CsharpField).NotNull().WithMessage("$vLabelName不能为空");
+$end
+$if(tool.HasValidationMin(item))
+            RuleFor(x => x.$item.CsharpField).GreaterThanOrEqualTo($tool.GetNumberLiteral(item, item.ValidationMin)).WithMessage("$vLabelName不能小于$tool.GetNumberText(item.ValidationMin)");
+$end
+$if(tool.HasValidationMax(item))
+            RuleFor(x => x.$item.CsharpField).LessThanOrEqualTo($tool.GetNumberLiteral(item, item.ValidationMax)).WithMessage("$vLabelName不能大于$tool.GetNumberText(item.ValidationMax)");
 $end
 $elseif(item.IsRequired)
             RuleFor(x => x.$item.CsharpField).NotNull().WithMessage("$vLabelName不能为空");

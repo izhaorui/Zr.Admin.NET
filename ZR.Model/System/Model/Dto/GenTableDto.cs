@@ -62,5 +62,25 @@ namespace ZR.Model.System.Dto
         /// 自动填充类型
         /// </summary>
         public int? AutoFillType { get; set; }
+        /// <summary>
+        /// 验证规则类型: Email/Phone/IdCard/Url/Regex
+        /// </summary>
+        public string ValidationType { get; set; } = "";
+        /// <summary>
+        /// 自定义正则表达式（ValidationType=Regex 时生效）
+        /// </summary>
+        public string RegexPattern { get; set; }
+        /// <summary>
+        /// 最小值（数值类型字段）
+        /// </summary>
+        public decimal? ValidationMin { get; set; }
+        /// <summary>
+        /// 最大值（数值类型字段）
+        /// </summary>
+        public decimal? ValidationMax { get; set; }
+        /// <summary>
+        /// 最小长度（字符串类型字段）
+        /// </summary>
+        public int? ValidationMinLength { get; set; }
     }
 }

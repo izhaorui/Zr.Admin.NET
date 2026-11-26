@@ -6,6 +6,7 @@ using JinianNet.JNTemplate;
 using SqlSugar;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using ZR.CodeGenerator.Model;
@@ -774,6 +775,153 @@ namespace ZR.CodeGenerator
         {
             return GetStringColumnMaxLength(columnType) > 0;
         }
+
+        #region 验证规则辅助方法（模板用）
+
+        /// <summary>获取有效最大长度（优先 ColumnType 自动提取）</summary>
+        public int GetMaxLength(GenTableColumn column)
+        {
+            return GetStringColumnMaxLength(column?.ColumnType);
+        }
+
+        /// <summary>是否有最大长度约束</summary>
+        public bool HasMaxLength(GenTableColumn column)
+        {
+            return GetMaxLength(column) > 0;
+        }
+
+        /// <summary>获取最小长度</summary>
+        public int GetMinLength(GenTableColumn column)
+        {
+            return column?.ValidationMinLength ?? 0;
+        }
+
+        /// <summary>是否有最小长度约束</summary>
+        public bool HasMinLength(GenTableColumn column)
+        {
+            return column != null && column.ValidationMinLength.HasValue && column.ValidationMinLength.Value > 0;
+        }
+
+        /// <summary>是否数值类型</summary>
+        public static bool IsNumericType(string csharpType)
+        {
+            if (string.IsNullOrEmpty(csharpType)) return false;
+            string[] numericTypes = { "int", "long", "decimal", "double", "float", "short", "byte" };
+            return numericTypes.Any(t => csharpType.Equals(t, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>是否字符串类型</summary>
+        public static bool IsStringType(string csharpType)
+        {
+            return string.Equals(csharpType, "string", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>是否有验证类型配置</summary>
+        public bool HasValidationType(GenTableColumn column)
+        {
+            return column != null && !string.IsNullOrEmpty(column.ValidationType);
+        }
+
+        /// <summary>检查指定验证类型</summary>
+        public bool CheckValidationType(GenTableColumn column, string type)
+        {
+            return column != null && string.Equals(column.ValidationType, type, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>是否有最小值配置</summary>
+        public bool HasValidationMin(GenTableColumn column)
+        {
+            return column != null && column.ValidationMin.HasValue;
+        }
+
+        /// <summary>是否有最大值配置</summary>
+        public bool HasValidationMax(GenTableColumn column)
+        {
+            return column != null && column.ValidationMax.HasValue;
+        }
+
+        /// <summary>数值展示文本（InvariantCulture，避免区域配置把小数点输出成逗号）</summary>
+        public string GetNumberText(decimal? value)
+        {
+            return value.HasValue
+                ? value.Value.ToString("0.############################", CultureInfo.InvariantCulture)
+                : "";
+        }
+
+        /// <summary>
+        /// 生成 C# 数值字面量：按字段类型加后缀/转换，
+        /// 否则 decimal(18,2) 读出的 100.00 会生成 double 字面量，与 decimal/int 参数不匹配导致生成代码编译失败
+        /// </summary>
+        public string GetNumberLiteral(GenTableColumn column, decimal? value)
+        {
+            if (!value.HasValue)
+            {
+                return "0";
+            }
+
+            string type = column?.CsharpType?.ToLowerInvariant();
+            string text = GetNumberText(value);
+            switch (type)
+            {
+                case "decimal":
+                    return text + "m";
+                case "double":
+                    return text + "d";
+                case "float":
+                    return text + "f";
+            }
+
+            // 整数类型：截断小数，避免 0.5 这类配置生成非法字面量
+            string integerText = ((long)decimal.Truncate(value.Value)).ToString(CultureInfo.InvariantCulture);
+            return type switch
+            {
+                "long" => integerText + "L",
+                "short" => "(short)" + integerText,
+                "byte" => "(byte)" + integerText,
+                _ => integerText
+            };
+        }
+
+        /// <summary>获取 C# 正则字符串（\z 等价于结尾锚点，避免可匹配尾部换行）</summary>
+        public string GetCSharpRegex(GenTableColumn column)
+        {
+            if (column == null) return "";
+            string pattern = column.ValidationType?.ToLowerInvariant() switch
+            {
+                "phone" => @"^1[3-9]\d{9}\z",
+                "idcard" => @"^\d{17}[\dXx]\z",
+                "email" => @"^\S+@\S+\.\S+\z",
+                "url" => @"^https?://.+",
+                "regex" => column.RegexPattern ?? "",
+                _ => ""
+            };
+            // 模板把它放进 @"..." verbatim 字符串，双引号必须双写，否则生成代码语法错误
+            return pattern.Replace("\"", "\"\"");
+        }
+
+        /// <summary>是否有正则验证</summary>
+        public bool HasValidationRegex(GenTableColumn column)
+        {
+            return !string.IsNullOrEmpty(GetCSharpRegex(column));
+        }
+
+        /// <summary>获取前端正则（输出 JS 单引号字符串内容，已转义；带结尾锚点保证整串匹配）</summary>
+        public string GetJsRegex(GenTableColumn column)
+        {
+            if (column == null) return "";
+            string pattern = column.ValidationType?.ToLowerInvariant() switch
+            {
+                "phone" => @"^1[3-9]\d{9}$",
+                "idcard" => @"^\d{17}[\dXx]$",
+                "email" => @"^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$",
+                "url" => @"^https?://.+$",
+                "regex" => column.RegexPattern ?? "",
+                _ => ""
+            };
+            return pattern.Replace("\\", "\\\\").Replace("'", "\\'");
+        }
+
+        #endregion
 
         private static GenTableColumn GetSoftDeleteColumn(List<GenTableColumn> columns)
         {

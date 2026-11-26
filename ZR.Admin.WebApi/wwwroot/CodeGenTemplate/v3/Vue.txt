@@ -694,11 +694,36 @@ const state = reactive({
   form: {},
   rules: {
 $foreach(column in genTable.Columns)
+$if((column.IsRequired && column.IsPK && replaceDto.useSnowflakeId) || (column.IsRequired && column.IsIncrement == false) || (column.HtmlType != "selectMulti" && tool.IsStringType(column.CsharpType) && (tool.HasMaxLength(column) || tool.HasMinLength(column))) || (tool.IsNumericType(column.CsharpType) && (tool.HasValidationMin(column) || tool.HasValidationMax(column))) || (column.HtmlType != "selectMulti" && tool.HasValidationType(column)))
+    ${column.CsharpFieldFl}$if(column.HtmlType == "selectMulti")Checked$end: [
 $if(column.IsRequired && column.IsPK && replaceDto.useSnowflakeId)
-    ${column.CsharpFieldFl}: [{ required: true, message: "${column.ColumnComment}不能为空", trigger: $if(column.HtmlType == "select")"change"$else"blur"$end }],
-$elseif(column.IsRequired && column.IsIncrement == false)
-    ${column.CsharpFieldFl}$if(column.HtmlType == "selectMulti")Checked$end: [{ required: true, message: "${column.ColumnComment}不能为空", trigger: $if(column.HtmlType == "select")"change"$else"blur"$end
-    $if(column.CsharpType == "int" || column.CsharpType == "long"), type: "number" $end }],
+      { required: true, message: "${column.ColumnComment}不能为空", trigger: $if(column.HtmlType == "select")"change"$else"blur"$end },
+$end
+$if(column.IsRequired && column.IsIncrement == false && (column.IsPK == false || replaceDto.useSnowflakeId == false))
+      { required: true, message: "${column.ColumnComment}不能为空", trigger: $if(column.HtmlType == "select")"change"$else"blur"$end$if((column.CsharpType == "int" || column.CsharpType == "long") && column.HtmlType != "selectMulti"), type: "number"$end },
+$end
+$if(column.HtmlType != "selectMulti" && tool.IsStringType(column.CsharpType) && tool.HasMaxLength(column))
+      { max: $tool.GetMaxLength(column), message: "${column.ColumnComment}长度不能超过$tool.GetMaxLength(column)", trigger: "blur" },
+$end
+$if(column.HtmlType != "selectMulti" && tool.IsStringType(column.CsharpType) && tool.HasMinLength(column))
+      { min: $tool.GetMinLength(column), message: "${column.ColumnComment}长度不能少于$tool.GetMinLength(column)", trigger: "blur" },
+$end
+$if(tool.IsNumericType(column.CsharpType) && tool.HasValidationMax(column))
+      { validator: (rule, value, callback) => { if (value === '' || value === null || value === undefined) { callback(); return } if (Number(value) > $tool.GetNumberText(column.ValidationMax)) { callback(new Error("${column.ColumnComment}不能大于$tool.GetNumberText(column.ValidationMax)")); return } callback() }, trigger: "blur" },
+$end
+$if(tool.IsNumericType(column.CsharpType) && tool.HasValidationMin(column))
+      { validator: (rule, value, callback) => { if (value === '' || value === null || value === undefined) { callback(); return } if (Number(value) < $tool.GetNumberText(column.ValidationMin)) { callback(new Error("${column.ColumnComment}不能小于$tool.GetNumberText(column.ValidationMin)")); return } callback() }, trigger: "blur" },
+$end
+$if(column.HtmlType != "selectMulti" && tool.CheckValidationType(column, "Email"))
+      { type: 'email', message: "${column.ColumnComment}格式不正确", trigger: "blur" },
+$end
+$if(column.HtmlType != "selectMulti" && tool.CheckValidationType(column, "Url"))
+      { type: 'url', message: "${column.ColumnComment}格式不正确", trigger: "blur" },
+$end
+$if(column.HtmlType != "selectMulti" && (tool.CheckValidationType(column, "Phone") || tool.CheckValidationType(column, "IdCard") || tool.CheckValidationType(column, "Regex")) && tool.HasValidationRegex(column))
+      { pattern: '$tool.GetJsRegex(column)', message: "${column.ColumnComment}格式不正确", trigger: "blur" },
+$end
+    ],
 $end
 $end
   },
