@@ -340,6 +340,8 @@ namespace ZR.ServiceCore.Services
             if (user == null) throw new CustomException("用户不存在");
 
             var enabled = IsEnabled(user);
+            var methods = GetAvailableMethods(user);
+            var preferred = user.TwoFactorPreferredMethod;
             return new TwoFactorStatusDto
             {
                 Enabled = enabled,
@@ -349,8 +351,9 @@ namespace ZR.ServiceCore.Services
                 BoundAt = user.TwoFactorBoundAt,
                 RecoveryCodeRemain = ParseRecoveryCodes(user.TwoFactorRecoveryCodes).Count,
                 TrustedDeviceCount = CountTrustedDevices(userId),
-                Methods = GetAvailableMethods(user),
-                PreferredMethod = GetPreferredMethod(user)
+                Methods = methods,
+                PreferredMethod = !string.IsNullOrEmpty(preferred) && methods.Contains(preferred)
+                    ? preferred : TwoFactorMethod.Default
             };
         }
 
@@ -361,7 +364,7 @@ namespace ZR.ServiceCore.Services
         public List<TwoFactorDeviceDto> GetDevices(long userId)
         {
             var now = DateTime.Now;
-            var list = Context.Queryable<SysUser2faDevice>()
+            var list = Queryable()
                 .Where(it => it.UserId == userId)
                 .OrderBy(it => it.LastUsedAt, OrderByType.Desc)
                 .Select(it => new TwoFactorDeviceDto
@@ -398,7 +401,7 @@ namespace ZR.ServiceCore.Services
         public bool RemoveDevice(long userId, long deviceId)
         {
             // 条件里带 UserId：防止用他人设备 Id 越权移除
-            return Context.Deleteable<SysUser2faDevice>()
+            return Deleteable()
                 .Where(it => it.Id == deviceId && it.UserId == userId)
                 .ExecuteCommand() > 0;
         }
@@ -414,15 +417,25 @@ namespace ZR.ServiceCore.Services
             // （会抛 Field "NoTrustUntil" can't be private），而局部变量会被当成 SQL 参数。
             var noTrust = NoTrustUntil;
 
-            Context.Updateable<SysUser2faDevice>()
-                .SetColumns(it => it.TrustUntil == noTrust)
-                .Where(it => it.UserId == userId)
-                .ExecuteCommand();
+            Update(it => it.UserId == userId, it => new SysUser2faDevice { TrustUntil = noTrust });
         }
 
+        /// <summary>
+        /// 记录用户登录设备，并在需要时签发或轮换受信任设备凭据。
+        /// </summary>
+        /// <remarks>仅在本次请求受信任时更新信任期限与设备凭据；无法识别设备且未请求受信任时不登记设备记录。</remarks>
+        /// <param name="userId">用户标识。</param>
+        /// <param name="deviceTokenHash">设备凭据哈希，用于识别已登记设备。</param>
+        /// <param name="clientId">客户端设备标识，用于在无凭据时匹配设备记录。</param>
+        /// <param name="deviceName">设备显示名称。</param>
+        /// <param name="loginIp">本次登录的 IP 地址。</param>
+        /// <param name="trust">是否将设备设为受信任设备；为 <see langword="true"/> 时更新信任期限并签发新凭据。</param>
+        /// <returns>包含新设备标记以及需要返回给客户端的设备凭据的结果。</returns>
         public DeviceRecordResult RecordLoginDevice(long userId, string deviceTokenHash, string clientId, string deviceName, string loginIp, bool trust = false)
         {
             clientId = Truncate(clientId, 64);
+            deviceName = Truncate(deviceName, 200);
+            loginIp = Truncate(loginIp, 64);
             var now = DateTime.Now;
             var trustUntil = trust
                 ? now.AddDays(Settings.TrustDeviceDays > 0 ? Settings.TrustDeviceDays : 7)
@@ -436,7 +449,7 @@ namespace ZR.ServiceCore.Services
             SysUser2faDevice exist = null;
             if (!string.IsNullOrEmpty(deviceTokenHash))
             {
-                exist = Context.Queryable<SysUser2faDevice>()
+                exist = Queryable()
                     .Where(it => it.UserId == userId && it.DeviceTokenHash == deviceTokenHash)
                     .First();
             }
@@ -445,26 +458,36 @@ namespace ZR.ServiceCore.Services
             // 但勾选"记住"时绝不按指纹归并：指纹是客户端可控的展示字段，按它归并会让伪造者顶替他人设备记录。
             if (exist == null && !trust && !string.IsNullOrWhiteSpace(clientId))
             {
-                exist = Context.Queryable<SysUser2faDevice>()
+                exist = Queryable()
                     .Where(it => it.UserId == userId && it.DeviceId == clientId)
                     .First();
             }
 
             if (exist != null)
             {
-                var update = Context.Updateable<SysUser2faDevice>()
-                    .SetColumns(it => it.LastUsedAt == now)
-                    .SetColumns(it => it.DeviceName == Truncate(deviceName, 200))
-                    .SetColumns(it => it.LoginIp == Truncate(loginIp, 64));
-
-                // 只有本次要求"记住"时才改写信任期与凭据：普通登录不能把已有的信任意外清掉
+                // 只有本次要求"记住"时才改写信任期与凭据：普通登录不能把已有的信任意外清掉。
+                // 两个分支的列集合不同，只能分别调用；均只更新指定列，不整行覆盖。
                 if (trust)
                 {
-                    update = update.SetColumns(it => it.DeviceTokenHash == newHash)
-                        .SetColumns(it => it.TrustUntil == trustUntil);
+                    Update(it => it.Id == exist.Id, it => new SysUser2faDevice
+                    {
+                        LastUsedAt = now,
+                        DeviceName = deviceName,
+                        LoginIp = loginIp,
+                        DeviceTokenHash = newHash,
+                        TrustUntil = trustUntil
+                    });
+                }
+                else
+                {
+                    Update(it => it.Id == exist.Id, it => new SysUser2faDevice
+                    {
+                        LastUsedAt = now,
+                        DeviceName = deviceName,
+                        LoginIp = loginIp
+                    });
                 }
 
-                update.Where(it => it.Id == exist.Id).ExecuteCommand();
                 return new DeviceRecordResult { DeviceToken = newToken };
             }
 
@@ -479,8 +502,8 @@ namespace ZR.ServiceCore.Services
                 UserId = userId,
                 DeviceId = clientId ?? string.Empty,
                 DeviceTokenHash = newHash,
-                DeviceName = Truncate(deviceName, 200),
-                LoginIp = Truncate(loginIp, 64),
+                DeviceName = deviceName,
+                LoginIp = loginIp,
                 TrustUntil = trustUntil,
                 LastUsedAt = now,
                 CreatedAt = now
@@ -498,11 +521,11 @@ namespace ZR.ServiceCore.Services
         private void TrimDeviceRecords(long userId)
         {
             var max = Settings.MaxDeviceRecords > 0 ? Settings.MaxDeviceRecords : 20;
-            var total = Context.Queryable<SysUser2faDevice>().Where(it => it.UserId == userId).Count();
+            var total = Queryable().Where(it => it.UserId == userId).Count();
             if (total <= max) return;
 
             var now = DateTime.Now;
-            var staleIds = Context.Queryable<SysUser2faDevice>()
+            var staleIds = Queryable()
                 .Where(it => it.UserId == userId && it.TrustUntil <= now)
                 .OrderBy(it => it.LastUsedAt)
                 .Take(total - max)
@@ -511,7 +534,7 @@ namespace ZR.ServiceCore.Services
 
             if (staleIds.Count == 0) return;
 
-            Context.Deleteable<SysUser2faDevice>().Where(it => staleIds.Contains(it.Id)).ExecuteCommand();
+            Deleteable().Where(it => staleIds.Contains(it.Id)).ExecuteCommand();
         }
 
         /// <summary>
@@ -532,11 +555,13 @@ namespace ZR.ServiceCore.Services
             var user = GetUser(userId);
             if (user == null) return;
 
-            var content = "⚠️ 新设备登录提醒\n\n"
+            // IP 保留前两段：正文本就含设备名与时间，足以让本人判断是否自己操作；
+            // 且该正文同时用于邮件外发，完整 IP 明文出网无必要。
+            var content = "新设备登录提醒\n\n"
                 + "您的账号在一台此前未使用过的设备上登录成功：\n\n"
                 + $"账号：{user.UserName}\n"
                 + $"设备：{deviceName}\n"
-                + $"登录 IP：{loginIp}\n"
+                + $"登录 IP：{MaskUtil.MaskIp(loginIp)}\n"
                 + $"时间：{DateTime.Now:yyyy-MM-dd HH:mm:ss}\n"
                 + (trusted ? "该设备已按您的勾选加入信任列表，信任期内登录免动态码。\n" : string.Empty)
                 + "\n如非本人操作，请立即修改密码，并在「个人中心 → 安全设置」中移除该设备、检查双因子绑定。";
@@ -610,16 +635,13 @@ namespace ZR.ServiceCore.Services
 
             var now = DateTime.Now;
             // 只按凭据哈希匹配：指纹等客户端标识可伪造，不能作为"这台设备"的证明
-            var device = Context.Queryable<SysUser2faDevice>()
+            var device = Queryable()
                 .Where(it => it.UserId == userId && it.DeviceTokenHash == deviceTokenHash && it.TrustUntil > now)
                 .First();
             if (device == null) return false;
 
             // 命中即刷新最后使用时间，便于用户识别长期未使用的僵尸设备
-            Context.Updateable<SysUser2faDevice>()
-                .SetColumns(it => it.LastUsedAt == now)
-                .Where(it => it.Id == device.Id)
-                .ExecuteCommand();
+            Update(it => it.Id == device.Id, it => new SysUser2faDevice { LastUsedAt = now });
             return true;
         }
 
@@ -690,7 +712,7 @@ namespace ZR.ServiceCore.Services
         private void AlertRecoveryCodeUsed(SysUser user, int remain)
         {
             var settings = Settings;
-            var content = "⚠️ 双因子恢复码使用提醒\n\n"
+            var content = "双因子恢复码使用提醒\n\n"
                 + "您的账号刚刚使用了一个一次性恢复码完成身份验证：\n\n"
                 + $"账号：{user.UserName}\n"
                 + $"剩余恢复码：{remain} 个\n"
@@ -759,11 +781,13 @@ namespace ZR.ServiceCore.Services
             }
 
             var ip = App.HttpContext == null ? "未知" : HttpContextExtension.GetClientUserIp(App.HttpContext);
-            var content = "⚠️ 双因子认证连续失败提醒\n\n"
+            // 仅真实 IP 做前两段打码；"未知"等占位文本原样保留，避免脱敏后语义丢失
+            var maskedIp = System.Net.IPAddress.TryParse(ip, out _) ? MaskUtil.MaskIp(ip) : ip;
+            var content = "双因子认证连续失败提醒\n\n"
                 + "有人已输入正确的账号密码，但未通过动态码校验：\n\n"
                 + $"账号：{user.UserName}\n"
                 + $"失败次数：{failCount}（已临时锁定 {lockMinutes} 分钟）\n"
-                + $"登录 IP：{ip}\n"
+                + $"登录 IP：{maskedIp}\n"
                 + $"时间：{DateTime.Now:yyyy-MM-dd HH:mm:ss}\n\n"
                 + "这说明您的密码可能已泄露，请立即修改密码；如非本人操作，建议同时检查双因子绑定与可信设备。";
 
