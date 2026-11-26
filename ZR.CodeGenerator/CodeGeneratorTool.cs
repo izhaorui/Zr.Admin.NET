@@ -38,6 +38,11 @@ namespace ZR.CodeGenerator
             {
                 dto.AppVuePath = genOptions.UniappPath;
             }
+
+            // sys_config 可视化配置覆盖 showApp / uniappVersion，其余仍取 codeGen.json
+            bool showApp = dto.GenConfig != null ? dto.GenConfig.ShowApp : genOptions.ShowApp;
+            int uniappVersion = dto.GenConfig != null ? dto.GenConfig.UniappVersion : genOptions.UniappVersion;
+
             dto.GenOptions = GenerateOption(dto.GenTable);
             if (dto.GenTable.SubTables == null)
             {
@@ -80,10 +85,10 @@ namespace ZR.CodeGenerator
             }
             GenerateVueJs(dto);
             GenerateSql(dto);
-            if (genOptions.ShowApp)
+            if (showApp)
             {
-                GenerateAppVueViews(replaceDto, dto, genOptions.UniappVersion);
-                GenerateAppVueFormViews(replaceDto, dto, genOptions.UniappVersion);
+                GenerateAppVueViews(replaceDto, dto, uniappVersion);
+                GenerateAppVueFormViews(replaceDto, dto, uniappVersion);
                 GenerateAppJs(dto);
             }
             dto.ReplaceDto = replaceDto;

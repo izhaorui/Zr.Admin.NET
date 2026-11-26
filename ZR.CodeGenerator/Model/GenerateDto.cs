@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using Infrastructure.Model;
 using ZR.Model.System.Generate;
 
 namespace ZR.CodeGenerator.Model
@@ -44,6 +45,10 @@ namespace ZR.CodeGenerator.Model
         /// 子表属性
         /// </summary>
         public CodeGenerateOption SubTableOptions { get; set; }
+        /// <summary>
+        /// 合并后的代码生成配置（sys_config 覆盖 codeGen.json），非 null 时 Generate 优先使用
+        /// </summary>
+        public CodeGen GenConfig { get; set; }
         #region 存储路径
         /// <summary>
         /// 代码模板预览存储路径存放

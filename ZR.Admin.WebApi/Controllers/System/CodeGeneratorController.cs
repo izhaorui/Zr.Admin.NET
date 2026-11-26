@@ -8,6 +8,7 @@ using ZR.Model;
 using ZR.Model.System.Dto;
 using ZR.Model.System.Generate;
 using ZR.ServiceCore.AI.IService;
+using ZR.ServiceCore.Services;
 
 namespace ZR.Admin.WebApi.Controllers
 {
@@ -26,6 +27,10 @@ namespace ZR.Admin.WebApi.Controllers
         private readonly IWebHostEnvironment WebHostEnvironment;
         private readonly OptionsSetting OptionsSetting;
         private readonly ISysAiService SysAiService;
+        private readonly ISysConfigService SysConfigService;
+
+        // 每个请求最多合并一次，避免同请求内重复查 sys_config
+        private CodeGen _mergedCodeGenCache;
 
         public CodeGeneratorController(
             ICodeGeneraterService codeGeneraterService,
@@ -34,7 +39,8 @@ namespace ZR.Admin.WebApi.Controllers
             IWebHostEnvironment webHostEnvironment,
             IOptions<OptionsSetting> options,
             ISysMenuService sysMenuService,
-            ISysAiService sysAiService)
+            ISysAiService sysAiService,
+            ISysConfigService sysConfigService)
         {
             _CodeGeneraterService = codeGeneraterService;
             GenTableService = genTableService;
@@ -43,6 +49,51 @@ namespace ZR.Admin.WebApi.Controllers
             SysMenuService = sysMenuService;
             OptionsSetting = options.Value;
             SysAiService = sysAiService;
+            SysConfigService = sysConfigService;
+        }
+
+        /// <summary>
+        /// 获取合并后的代码生成配置（sys_config 覆盖 codeGen.json，同请求内缓存）
+        /// </summary>
+        private CodeGen GetMergedCodeGen()
+        {
+            if (_mergedCodeGenCache != null) return _mergedCodeGenCache;
+
+            var src = OptionsSetting.CodeGen;
+            _mergedCodeGenCache = new CodeGen
+            {
+                ShowApp = GetSysConfigBool("gen.code.showApp") ?? src.ShowApp,
+                UniappVersion = GetSysConfigInt("gen.code.uniappVersion") ?? src.UniappVersion,
+                AutoPre = GetSysConfigBool("gen.code.autoPre") ?? src.AutoPre,
+                TablePrefix = GetSysConfigString("gen.code.tablePrefix") ?? src.TablePrefix,
+                ModuleName = GetSysConfigString("gen.code.moduleName") ?? src.ModuleName,
+                // 以下字段不开放可视化，始终取 codeGen.json
+                VuePath = src.VuePath,
+                UniappPath = src.UniappPath,
+                Author = src.Author,
+                FrontTpl = src.FrontTpl,
+                CsharpTypeArr = src.CsharpTypeArr,
+            };
+            return _mergedCodeGenCache;
+        }
+
+        private string GetSysConfigString(string key)
+        {
+            return SysConfigService.GetSysConfigByKey(key)?.ConfigValue;
+        }
+
+        private bool? GetSysConfigBool(string key)
+        {
+            var val = GetSysConfigString(key);
+            if (string.IsNullOrEmpty(val)) return null;
+            return val.Equals("true", StringComparison.OrdinalIgnoreCase) || val == "1";
+        }
+
+        private int? GetSysConfigInt(string key)
+        {
+            var val = GetSysConfigString(key);
+            if (string.IsNullOrEmpty(val)) return null;
+            return int.TryParse(val, out int result) ? result : null;
         }
 
         /// <summary>
@@ -243,7 +294,7 @@ namespace ZR.Admin.WebApi.Controllers
                 UserName = HttpContext.GetName(),
                 TableName = tableName,
                 Desc = description,
-                CodeGen = OptionsSetting.CodeGen,
+                CodeGen = GetMergedCodeGen(),
                 FrontTpl = 2
             };
 
@@ -257,7 +308,7 @@ namespace ZR.Admin.WebApi.Controllers
                     seqs = _CodeGeneraterService.GetAllOracleSeqs();
                 }
                 List<DbColumnInfo> dbColumnInfos = _CodeGeneraterService.GetColumnInfo(dbName, tableName);
-                List<GenTableColumn> genTableColumns = CodeGeneratorTool.InitGenTableColumn(genTable, dbColumnInfos, seqs, OptionsSetting.CodeGen);
+                List<GenTableColumn> genTableColumns = CodeGeneratorTool.InitGenTableColumn(genTable, dbColumnInfos, seqs, GetMergedCodeGen());
                 GenTableColumnService.DeleteGenTableColumnByTableName(tableName);
                 GenTableColumnService.InsertGenTableColumn(genTableColumns);
             }
@@ -317,7 +368,7 @@ namespace ZR.Admin.WebApi.Controllers
                     UserName = HttpContext.GetName(),
                     TableName = table.Name,
                     Desc = table.Description,
-                    CodeGen = OptionsSetting.CodeGen,
+                    CodeGen = GetMergedCodeGen(),
                     FrontTpl = dto.FrontTpl,
                 };
 
@@ -331,7 +382,7 @@ namespace ZR.Admin.WebApi.Controllers
                 {
                     //保存列信息
                     List<DbColumnInfo> dbColumnInfos = _CodeGeneraterService.GetColumnInfo(dto.DbName, table.Name);
-                    List<GenTableColumn> genTableColumns = CodeGeneratorTool.InitGenTableColumn(genTable, dbColumnInfos, seqs, OptionsSetting.CodeGen);
+                    List<GenTableColumn> genTableColumns = CodeGeneratorTool.InitGenTableColumn(genTable, dbColumnInfos, seqs, GetMergedCodeGen());
                     GenTableColumnService.DeleteGenTableColumnByTableName(table.Name);
                     GenTableColumnService.InsertGenTableColumn(genTableColumns);
                     genTable.Columns = genTableColumns;
@@ -399,6 +450,7 @@ namespace ZR.Admin.WebApi.Controllers
             dto.GenTable = genTableInfo;
             dto.IsPreview = true;
 
+            dto.GenConfig = GetMergedCodeGen();
             CodeGeneratorTool.Generate(dto);
 
             return SUCCESS(dto.GenCodes);
@@ -449,6 +501,7 @@ namespace ZR.Admin.WebApi.Controllers
             string zipReturnFileName = $"ZrAdmin.NET-{dto.GenTable.TableName}-{DateTime.Now:MMddHHmmss}.zip";
 
             //生成代码到指定文件夹
+            dto.GenConfig = GetMergedCodeGen();
             CodeGeneratorTool.Generate(dto);
             if (dto.GenTable.Options.GenerateMenu)
             {
@@ -546,7 +599,7 @@ namespace ZR.Admin.WebApi.Controllers
                 seqs = _CodeGeneraterService.GetAllOracleSeqs();
             }
             List<DbColumnInfo> dbColumnInfos = _CodeGeneraterService.GetColumnInfo(table.DbName, tableName);
-            List<GenTableColumn> dbTableColumns = CodeGeneratorTool.InitGenTableColumn(table, dbColumnInfos, seqs, OptionsSetting.CodeGen);
+            List<GenTableColumn> dbTableColumns = CodeGeneratorTool.InitGenTableColumn(table, dbColumnInfos, seqs, GetMergedCodeGen());
 
             bool result = GenTableService.SynchDb(tableId, table, dbTableColumns);
             return SUCCESS(result);
