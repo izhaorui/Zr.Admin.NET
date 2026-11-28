@@ -339,6 +339,56 @@ namespace ZR.ServiceCore.Services
         }
 
         /// <summary>
+        /// 检查新密码是否在历史记录中重复（用于等保密码历史）。
+        /// historyCount &lt;= 0 时始终返回 false（不启用历史检查）。
+        /// </summary>
+        public bool CheckPasswordInHistory(long userId, string credential)
+        {
+            var policy = PasswordPolicyService.GetPolicy();
+            if (policy.HistoryCount <= 0) return false;
+
+            var histories = base.Context.Queryable<SysUserPasswordHistory>()
+                .Where(h => h.UserId == userId)
+                .OrderByDescending(h => h.CreateTime)
+                .Take(policy.HistoryCount)
+                .ToList();
+
+            return histories.Any(h => PasswordHasher.Verify(credential, h.PasswordHash));
+        }
+
+        /// <summary>
+        /// 保存密码到历史记录，并自动清理超出的旧记录。
+        /// historyCount &lt;= 0 时不写入。
+        /// </summary>
+        public void SavePasswordHistory(long userId, string passwordHash)
+        {
+            var policy = PasswordPolicyService.GetPolicy();
+            if (policy.HistoryCount <= 0) return;
+
+            base.Context.Insertable(new SysUserPasswordHistory
+            {
+                UserId = userId,
+                PasswordHash = passwordHash,
+                CreateTime = DateTime.Now
+            }).ExecuteCommand();
+
+            var total = base.Context.Queryable<SysUserPasswordHistory>()
+                .Where(h => h.UserId == userId).Count();
+            var excess = total - policy.HistoryCount;
+            if (excess > 0)
+            {
+                var oldest = base.Context.Queryable<SysUserPasswordHistory>()
+                    .Where(h => h.UserId == userId)
+                    .OrderBy(h => h.CreateTime)
+                    .Take(excess).ToList();
+                var ids = oldest.Select(h => h.Id).ToList();
+                base.Context.Deleteable<SysUserPasswordHistory>()
+                    .Where(h => ids.Contains(h.Id))
+                    .ExecuteCommand();
+            }
+        }
+
+        /// <summary>
         /// 修改用户状态
         /// </summary>
         /// <param name="user"></param>

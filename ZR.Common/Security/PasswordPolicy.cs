@@ -32,5 +32,11 @@ namespace ZR.Common.Security
 
         /// <summary>禁止常见弱口令，默认是</summary>
         public bool ForbidWeak { get; set; } = true;
+
+        /// <summary>
+        /// 密码历史记录条数（禁止重复使用最近 N 次密码）。
+        /// 0 表示不启用历史检查，默认 0（等保要求一般设置为 ≥ 5）。
+        /// </summary>
+        public int HistoryCount { get; set; } = 0;
     }
 }

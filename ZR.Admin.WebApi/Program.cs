@@ -246,6 +246,8 @@ app.UseAuthentication();
 app.UseMiddleware<JwtAuthMiddleware>();
 //租户套餐功能开关拦截
 app.UseMiddleware<TenantFeatureMiddleware>();
+// API 防重放（等保 2.0 抗重放攻击），在授权前统一校验，默认关闭（AntiReplay:Enabled）
+app.UseMiddleware<AntiReplayMiddleware>();
 app.UseAuthorization();
 
 //开启缓存

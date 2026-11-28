@@ -114,6 +114,7 @@ namespace ZR.ServiceCore.Security
                 policy.RequireSymbol = ReadBool("sys.account.pwd.requireSymbol", policy.RequireSymbol);
                 policy.ForbidUsername = ReadBool("sys.account.pwd.forbidUsername", policy.ForbidUsername);
                 policy.ForbidWeak = ReadBool("sys.account.pwd.forbidWeak", policy.ForbidWeak);
+                policy.HistoryCount = ReadInt("sys.account.pwd.historyCount", policy.HistoryCount);
 
                 // 配置写反时纠偏：最小长度不得小于 6、不得超过最大长度
                 if (policy.MinLength < 6) policy.MinLength = 6;

@@ -124,7 +124,13 @@ namespace ZR.Admin.WebApi.Controllers.System
 
             user.Password = PasswordHasher.Hash(SecurityHelper.Md5(user.Password));
 
-            return SUCCESS(UserService.InsertUser(user));
+            var newUser = UserService.InsertUser(user);
+            if (newUser != null && newUser.UserId > 0)
+            {
+                UserService.SavePasswordHistory(newUser.UserId, user.Password);
+            }
+
+            return SUCCESS(newUser);
         }
 
         /// <summary>
@@ -199,11 +205,21 @@ namespace ZR.Admin.WebApi.Controllers.System
             // （MD5 之后的 32 位串无法再判定强度）
             PasswordPolicyService.ValidatePassword(sysUser.Password);
 
-            sysUser.Password = PasswordHasher.Hash(SecurityHelper.Md5(sysUser.Password));
+            string newMd5 = SecurityHelper.Md5(sysUser.Password);
+
+            // 等保：密码历史检查，禁止重复使用近期密码
+            if (UserService.CheckPasswordInHistory(sysUser.UserId, newMd5))
+            {
+                return ToResponse(ApiResult.Error($"新密码不能与最近 {PasswordPolicyService.GetPolicy().HistoryCount} 次密码相同"));
+            }
+
+            string newHash = PasswordHasher.Hash(newMd5);
+            sysUser.Password = newHash;
 
             int result = UserService.ResetPwd(sysUser.UserId, sysUser.Password, "您的管理员已重置登录密码，请尽快登录并修改");
             if (result > 0)
             {
+                UserService.SavePasswordHistory(sysUser.UserId, newHash);
                 // 管理员重置密码通常意味着账号疑似泄露：与自助改密同一口径，同时清空设备信任
                 TwoFactorService.HandlePasswordChanged(sysUser.UserId);
             }

@@ -25,6 +25,8 @@ namespace ZR.Admin.WebApi.Extensions
                     // WebAuthn 落地时后端加一项即可，前端与接口契约都不用再改。
                     apiResult.Put("methods", result.Methods);
                     apiResult.Put("preferredMethod", result.PreferredMethod);
+                    // 防重放签名密钥：2FA 第二步也需要此密钥签名 /api/login/2fa/verify 请求
+                    apiResult.Put("replayKey", ReplayKey);
                     return apiResult;
                 }
                 case LoginResultStatus.TicketExpired:
@@ -54,10 +56,18 @@ namespace ZR.Admin.WebApi.Extensions
                     {
                         apiResult.Put("deviceToken", result.DeviceToken);
                     }
+                    // 防重放 HMAC 签名密钥：客户端用此密钥签名后续所有写请求的 X-Signature 头
+                    apiResult.Put("replayKey", ReplayKey);
 
                     return apiResult;
                 }
             }
         }
+
+        /// <summary>
+        /// 等保防重放 HMAC 签名密钥（Base64），服务启动时生成，重启后重新生成。
+        /// 所有登录入口返回同一个密钥。
+        /// </summary>
+        private static string ReplayKey => ServiceCore.Middleware.AntiReplayMiddleware.HmacKeyBase64;
     }
 }

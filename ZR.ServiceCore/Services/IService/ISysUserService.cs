@@ -76,6 +76,25 @@ namespace ZR.ServiceCore.Services
         /// <returns></returns>
         public bool IsPasswordExpired(DateTime? pwdUpdateTime);
 
+        /// <summary>
+        /// 检查新密码是否在历史记录中重复（用于等保密码历史），historyCount &lt;= 0 时始终返回 false。
+        /// </summary>
+        /// <param name="userId">用户 ID</param>
+        /// <param name="credential">
+        /// 新密码的凭据（MD5 形式，即 <c>PasswordHasher.Hash</c> 的入参）。
+        /// 注意不能传 PBKDF2 哈希：历史表存的是对凭据做 PBKDF2 后的值，校验时需用凭据比对。
+        /// </param>
+        /// <returns>true 表示在历史记录中找到相同密码</returns>
+        public bool CheckPasswordInHistory(long userId, string credential);
+
+        /// <summary>
+        /// 保存密码到历史记录，并自动清理超出的旧记录。
+        /// historyCount &lt;= 0 时不写入。
+        /// </summary>
+        /// <param name="userId">用户 ID</param>
+        /// <param name="passwordHash">密码的 PBKDF2 哈希</param>
+        public void SavePasswordHistory(long userId, string passwordHash);
+
         public int ChangeUserStatus(SysUser user);
 
         /// <summary>

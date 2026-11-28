@@ -4,6 +4,7 @@ using ZR.Model.Models;
 using ZR.Model.System;
 using ZR.Admin.WebApi.Extensions;
 using ZR.Model.System.Dto;
+using ZR.ServiceCore.Middleware;
 using ZR.ServiceCore.Model.Dto;
 
 namespace ZR.Admin.WebApi.Controllers.System
@@ -235,7 +236,9 @@ namespace ZR.Admin.WebApi.Controllers.System
                 // 多租户是否开启：tenant 品牌对象在主租户无 sys_tenant 记录时也为 null，
                 // 不能凭它反推开关，客户端（如 App 我的页/我的租户入口）据此决定能否调用租户自助接口
                 useTenant = App.IsTenantEnabled(),
-                tenant
+                tenant,
+                // 防重放 HMAC 签名密钥：前端页面刷新后复用此密钥，无需重新登录
+                replayKey = AntiReplayMiddleware.HmacKeyBase64
             });
         }
 
@@ -376,6 +379,8 @@ namespace ZR.Admin.WebApi.Controllers.System
             SysUser user = sysUserService.Register(dto);
             if (user.UserId > 0)
             {
+                // 等保：注册的初始密码同样计入历史，否则用户可改回注册时的密码绕过"最近 N 次不得重复"
+                sysUserService.SavePasswordHistory(user.UserId, user.Password);
                 return SUCCESS(user);
             }
             return ToResponse(ResultCode.CUSTOM_ERROR, "注册失败，请联系管理员");

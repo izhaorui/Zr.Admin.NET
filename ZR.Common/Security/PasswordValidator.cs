@@ -111,6 +111,7 @@ namespace ZR.Common.Security
             }
             if (policy.ForbidWeak) parts.Add("不得使用常见弱口令");
             if (policy.ForbidUsername) parts.Add("不得包含账号名");
+            if (policy.HistoryCount > 0) parts.Add($"不得使用最近 {policy.HistoryCount} 次密码");
 
             return string.Join("；", parts);
         }

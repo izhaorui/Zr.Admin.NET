@@ -136,8 +136,17 @@ namespace ZR.Admin.WebApi.Controllers.System
             {
                 return ToResponse(ApiResult.Error("新密码不能和旧密码相同"));
             }
-            if (UserService.ResetPwd(userId, PasswordHasher.Hash(newMd5), "您的登录密码修改成功") > 0)
+
+            // 等保：密码历史检查，禁止重复使用近期密码
+            if (UserService.CheckPasswordInHistory(userId, newMd5))
             {
+                return ToResponse(ApiResult.Error($"新密码不能与最近 {PasswordPolicyService.GetPolicy().HistoryCount} 次密码相同"));
+            }
+
+            string newHash = PasswordHasher.Hash(newMd5);
+            if (UserService.ResetPwd(userId, newHash, "您的登录密码修改成功") > 0)
+            {
+                UserService.SavePasswordHistory(userId, newHash);
                 // 改密往往正是因为怀疑密码泄露：必须同时清空设备信任，
                 // 否则"记住此设备"的信任期（默认 7 天）会让已记住的设备继续免动态码
                 TwoFactorService.HandlePasswordChanged(userId);
