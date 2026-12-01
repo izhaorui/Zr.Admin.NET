@@ -10,7 +10,6 @@ services:
       - /data/zradmin/DataProtection:/app/DataProtection
       - /data/zradmin/logs:/app/logs
       - /data/zradmin/wwwroot/uploads:/app/wwwroot/uploads
-      - /data/zradmin/wwwroot/export:/app/wwwroot/export
     environment:
       - ASPNETCORE_ENVIRONMENT=Production
     restart: unless-stopped

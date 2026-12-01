@@ -11,6 +11,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Web;
 
@@ -61,6 +62,74 @@ namespace Infrastructure.Controllers
         }
 
         /// <summary>
+        /// 导出临时目录。
+        /// 生成的文件只用于本次响应回传，不能落在 wwwroot 下，否则会被静态资源中间件公网直读。
+        /// </summary>
+        private static string GetExportTempDir()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "zradmin-export");
+            Directory.CreateDirectory(dir);
+            CleanupExpiredExportFiles(dir);
+            return dir;
+        }
+
+        /// <summary>
+        /// 清理上次导出遗留的临时文件（UTC ticks），用于节流，避免每次导出都扫目录。
+        /// </summary>
+        private static long _exportCleanupTicks;
+
+        /// <summary>
+        /// 兜底清理：正常情况下 DeleteOnClose 已在响应结束时删除文件，
+        /// 只有进程被强杀、或写盘成功但响应阶段出错时才会残留。
+        /// 每 30 分钟最多扫一次，删除 2 小时前的 .xlsx；仍被占用的跳过，留到下一轮。
+        /// </summary>
+        private static void CleanupExpiredExportFiles(string dir)
+        {
+            long nowTicks = DateTime.UtcNow.Ticks;
+            long lastTicks = Interlocked.Read(ref _exportCleanupTicks);
+            if (nowTicks - lastTicks < TimeSpan.TicksPerMinute * 30)
+            {
+                return;
+            }
+            // 并发导出时只让抢到的那个线程清理，其余直接返回
+            if (Interlocked.CompareExchange(ref _exportCleanupTicks, nowTicks, lastTicks) != lastTicks)
+            {
+                return;
+            }
+
+            DateTime expireBefore = DateTime.UtcNow.AddHours(-2);
+            try
+            {
+                foreach (string file in Directory.EnumerateFiles(dir, "*.xlsx"))
+                {
+                    try
+                    {
+                        if (System.IO.File.GetLastWriteTimeUtc(file) < expireBefore)
+                        {
+                            System.IO.File.Delete(file);
+                        }
+                    }
+                    catch (IOException)
+                    {
+                        // 仍被其他响应占用，下一轮再删
+                    }
+                    catch (UnauthorizedAccessException ex)
+                    {
+                        Log.WriteLine(ConsoleColor.DarkYellow, $"导出临时文件清理失败：{file}，{ex.Message}");
+                    }
+                }
+            }
+            catch (IOException ex)
+            {
+                Log.WriteLine(ConsoleColor.DarkYellow, $"导出临时目录清理失败：{dir}，{ex.Message}");
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                Log.WriteLine(ConsoleColor.DarkYellow, $"导出临时目录不可访问：{dir}，{ex.Message}");
+            }
+        }
+
+        /// <summary>
         /// 导出Excel
         /// </summary>
         /// <param name="path">完整文件路径</param>
@@ -73,7 +142,9 @@ namespace Infrastructure.Controllers
             {
                 throw new CustomException(fileName + "文件不存在");
             }
-            var stream = System.IO.File.OpenRead(path);  //创建文件流
+            // DeleteOnClose：响应结束后由 MVC 释放流时自动删除临时导出文件，避免磁盘累积
+            var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.Read | FileShare.Delete, 4096, FileOptions.DeleteOnClose);
 
             Response.Headers.Append("Access-Control-Expose-Headers", "Content-Disposition");
             return File(stream, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", HttpUtility.UrlEncode(fileName));
@@ -91,8 +162,10 @@ namespace Infrastructure.Controllers
             {
                 throw new CustomException(fileName + "文件不存在");
             }
-            // 使用异步文件流打开文件，允许异步IO
-            var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
+            // 使用异步文件流打开文件，允许异步IO；DeleteOnClose 让响应结束后自动删除临时文件
+            var stream = new FileStream(path, FileMode.Open, FileAccess.Read,
+                FileShare.Read | FileShare.Delete, 4096,
+                FileOptions.Asynchronous | FileOptions.DeleteOnClose);
 
             // 确保方法为真正的异步方法，避免编译器警告
             await Task.Yield();
@@ -195,9 +268,8 @@ namespace Infrastructure.Controllers
         /// <returns></returns>
         protected (string, string) ExportExcelMini<T>(List<T> list, string sheetName, string fileName)
         {
-            IWebHostEnvironment webHostEnvironment = (IWebHostEnvironment)App.ServiceProvider.GetService(typeof(IWebHostEnvironment));
-            string sFileName = $"{fileName}_{DateTime.Now:MMdd_HHmmss}.xlsx";
-            string fullPath = Path.Combine(webHostEnvironment.WebRootPath, "export", sFileName);
+            string sFileName = $"{fileName}_{DateTime.Now:MMdd_HHmmss}_{Guid.NewGuid().ToString("N")[..8]}.xlsx";
+            string fullPath = Path.Combine(GetExportTempDir(), sFileName);
 
             Directory.CreateDirectory(Path.GetDirectoryName(fullPath));
 
@@ -206,9 +278,8 @@ namespace Infrastructure.Controllers
         }
         protected async Task<(string, string)> ExportExcelMiniAsync<T>(List<T> list, string sheetName, string fileName)
         {
-            IWebHostEnvironment webHostEnvironment = (IWebHostEnvironment)App.ServiceProvider.GetService(typeof(IWebHostEnvironment));
-            string sFileName = $"{fileName}_{DateTime.Now:MMdd_HHmmss}.xlsx";
-            string fullPath = Path.Combine(webHostEnvironment.WebRootPath, "export", sFileName);
+            string sFileName = $"{fileName}_{DateTime.Now:MMdd_HHmmss}_{Guid.NewGuid().ToString("N")[..8]}.xlsx";
+            string fullPath = Path.Combine(GetExportTempDir(), sFileName);
 
             Directory.CreateDirectory(Path.GetDirectoryName(fullPath));
 
@@ -278,9 +349,8 @@ namespace Infrastructure.Controllers
                 table.Rows.Add(dr);
             }
 
-            IWebHostEnvironment webHostEnvironment = (IWebHostEnvironment)App.ServiceProvider.GetService(typeof(IWebHostEnvironment));
-            string sFileName = $"{fileName}_{DateTime.Now:MMdd_HHmmss}.xlsx";
-            string fullPath = Path.Combine(webHostEnvironment.WebRootPath, "export", sFileName);
+            string sFileName = $"{fileName}_{DateTime.Now:MMdd_HHmmss}_{Guid.NewGuid().ToString("N")[..8]}.xlsx";
+            string fullPath = Path.Combine(GetExportTempDir(), sFileName);
             Directory.CreateDirectory(Path.GetDirectoryName(fullPath));
 
             MiniExcel.SaveAs(fullPath, table, sheetName: sheetName);
@@ -347,9 +417,8 @@ namespace Infrastructure.Controllers
         /// <returns></returns>
         protected (string, string) ExportExcelMini(Dictionary<string, object> sheets, string fileName)
         {
-            IWebHostEnvironment webHostEnvironment = (IWebHostEnvironment)App.ServiceProvider.GetService(typeof(IWebHostEnvironment));
-            string sFileName = $"{fileName}{DateTime.Now:MM-dd-HHmmss}.xlsx";
-            string fullPath = Path.Combine(webHostEnvironment.WebRootPath, "export", sFileName);
+            string sFileName = $"{fileName}{DateTime.Now:MM-dd-HHmmss}_{Guid.NewGuid().ToString("N")[..8]}.xlsx";
+            string fullPath = Path.Combine(GetExportTempDir(), sFileName);
 
             Directory.CreateDirectory(Path.GetDirectoryName(fullPath));
 
