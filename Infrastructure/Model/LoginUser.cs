@@ -45,6 +45,14 @@ namespace Infrastructure.Model
         /// </summary>
         public DateTime? FirstLoginTime { get; set; }
         /// <summary>
+        /// 本会话是否已满足双因子要求（签发这一刻账号已启用 2FA，且本轮走完了第二步/命中可信设备）。
+        ///
+        /// 该结论文档在 JWT 的 UserData 声明里随 token 一起传递，续期时只延续、**不重新推算**：
+        /// 若续期时按"当前账号是否启用 2FA"重算，启用 2FA 之前签发的旧会话就会被补上标记，
+        /// 拿着它扫码即可绕过扫码登录的 2FA 闸门。旧 token 无此字段时反序列化为 false（fail-closed）。
+        /// </summary>
+        public bool TwoFactorOk { get; set; }
+        /// <summary>
         /// 租户ID
         /// </summary>
         public string TenantId { get; set; }

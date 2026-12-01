@@ -427,7 +427,7 @@ namespace ZR.ServiceCore.Services
             return CacheStore.For(CacheBackend.Cache).Increment(BuildTenantKey(TwoFactorFailPrefix + userId), ttlMinutes);
         }
 
-        /// <summary>清除 2FA 失败计数（校验成功或锁定到期后）</summary>
+        /// <summary>清除 2FA 失败计数（校验成功，或失败次数达阈值进入锁定时）</summary>
         public static void ClearTwoFactorFail(long userId)
         {
             CacheStore.For(CacheBackend.Cache).Remove(BuildTenantKey(TwoFactorFailPrefix + userId));

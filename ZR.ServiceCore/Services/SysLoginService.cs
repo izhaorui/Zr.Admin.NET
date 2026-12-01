@@ -436,7 +436,10 @@ namespace ZR.ServiceCore.Services
                 Permissions = permissions,
                 ScopeType = ComputeScopeType(roles),
                 SessionId = Guid.NewGuid().ToString("N"),// 单设备登录：每次登录生成新会话ID并缓存，旧会话将被中间件判定失效
-                FirstLoginTime = DateTime.UtcNow// 绝对有效期起点：续期只改 ExpireTime，不改这个值
+                FirstLoginTime = DateTime.UtcNow,// 绝对有效期起点：续期只改 ExpireTime，不改这个值
+                // 只有"签发这一刻账号已启用 2FA"的会话才算满足双因子（本轮走了第二步，或命中可信设备）。
+                // 未启用时签发的会话保持 false：用户事后启用 2FA，这条旧会话不会凭标记绕过扫码闸门。
+                TwoFactorOk = TwoFactorService.IsEnabled(user)
             };
 
             // 设备登记：登记失败不影响登录 —— 它不是安全闸门，只承担审计与提醒职责。
@@ -452,9 +455,13 @@ namespace ZR.ServiceCore.Services
             }
 
             CacheService.SetUserSession(loginUser.UserId, loginUser.SessionId);
-            // 能走到签发说明身份校验已完整（未启用 2FA，或刚通过 2FA / 命中可信设备）。
-            // 标记该会话供扫码登录判定"移动端当前会话确实过了 2FA"。
-            CacheService.SetTwoFactorSessionOk(loginUser.UserId, loginUser.SessionId);
+            // 缓存标记是 JWT 内 TwoFactorOk 的镜像，供滚动升级期间仍按缓存判定的旧实例使用；
+            // 新版本的扫码闸门只认 claim。必须与 claim 同条件写入 —— 未启用 2FA 时就写入的标记
+            // 会残留到 TTL 结束，旧实例读到它仍会放行，等于把这条旁路留在升级窗口里。
+            if (loginUser.TwoFactorOk)
+            {
+                CacheService.SetTwoFactorSessionOk(loginUser.UserId, loginUser.SessionId);
+            }
 
             var token = JwtUtil.GenerateJwtToken(JwtUtil.AddClaims(loginUser));
             return new LoginResultDto

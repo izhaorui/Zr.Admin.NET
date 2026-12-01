@@ -455,11 +455,11 @@ namespace ZR.Admin.WebApi.Controllers.System
             LoginUser tokenModel = JwtUtil.GetLoginUser(HttpContext);
             if (CacheService.GetScanLogin(dto.Uuid) is not null)
             {
-                // 双因子闸门：已启用 2FA 的用户，移动端"当前会话"必须带 2FA 已通过标记。
-                // 移动端登录本身会强制走 2FA 并打标记；拿着启用 2FA 之前签发的旧 token 扫码会被挡下，
-                // 否则扫码就成了绕过 2FA 的旁路。
-                if (!CacheService.IsTwoFactorSessionOk(tokenModel.UserId, tokenModel.SessionId)
-                    && twoFactorService.IsEnabled(tokenModel.UserId))
+                // 双因子闸门：已启用 2FA 的用户，移动端"当前会话"必须确实通过了 2FA。
+                // 只认 JWT 内的 TwoFactorOk：它由签发那一刻的账号状态决定，续期只延续、不重新推算，
+                // 因此"启用 2FA 之前签发"的旧 token 永远是 false，扫码会被挡下 —— 不能用缓存标记兜底，
+                // 旧版本在未启用 2FA 时写入的标记会残留到 TTL 结束，兜底等于把这条旁路留着。
+                if (twoFactorService.IsEnabled(tokenModel.UserId) && !tokenModel.TwoFactorOk)
                 {
                     throw new CustomException(ResultCode.LOGIN_ERROR, "该账号已启用双因子认证，请在移动端重新登录后再扫码", false);
                 }

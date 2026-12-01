@@ -753,6 +753,11 @@ namespace ZR.ServiceCore.Services
             {
                 var lockMinutes = settings.LockMinutes > 0 ? settings.LockMinutes : 15;
                 CacheService.SetTwoFactorLock(user.UserId, lockMinutes);
+                // 锁定与计数必须同生命周期：只设锁不清计数的话，锁到期后计数仍 >= 阈值，
+                // 用户输错一次就会立刻再次被锁（表现为"解锁后一错即锁"）。
+                // 锁定期内的请求由 VerifyCodeOrThrow 开头的 IsTwoFactorLocked 直接拒绝，不会再累加计数，
+                // 因此这里清零不会削弱锁定效果。
+                CacheService.ClearTwoFactorFail(user.UserId);
                 logger.Error($"双因子校验失败次数超限，账号已锁定：UserId={user.UserId}, 失败次数={count}");
                 AlertRepeatedFailure(user, count, lockMinutes);
                 return;

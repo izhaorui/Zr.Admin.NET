@@ -190,10 +190,13 @@ namespace ZR.ServiceCore.Middleware
                             CacheService.SetUserSession(loginUser.UserId, loginUser.SessionId);
                         }
 
-                        // 同步续期"本会话已通过双因子"标记。
-                        // 它与单设备登录无关（扫码登录的 2FA 闸门用它判定移动端会话），但 TTL 与 token 同长：
-                        // 不在这里续期，就会出现"token 已续期仍有效、扫码却被告知请重新登录"的错判。
-                        CacheService.SetTwoFactorSessionOk(loginUser.UserId, loginUser.SessionId);
+                        // 同步续期"本会话已通过双因子"的缓存镜像，但**只延续 claim 里已有的结论**。
+                        // 不能无条件写：启用 2FA 之前签发的旧 token（TwoFactorOk=false）只要续期一次
+                        // 就会凭空获得标记，等于把"旧会话"洗成"已过 2FA"，扫码登录的 2FA 闸门随之失效。
+                        if (loginUser.TwoFactorOk)
+                        {
+                            CacheService.SetTwoFactorSessionOk(loginUser.UserId, loginUser.SessionId);
+                        }
                     }
                     catch (Exception ex)
                     {

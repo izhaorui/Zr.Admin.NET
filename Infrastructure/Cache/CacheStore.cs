@@ -61,18 +61,41 @@ namespace Infrastructure.Cache
         // 内存后端无原生原子自增，以进程内锁保证「读-改-写」串行（单实例语义）
         private static readonly object IncrementLock = new();
 
+        // Increment 键的绝对到期时间。MemoryCache 读不到条目的剩余 TTL，
+        // 只能自己记首次写入那一刻的到期点；否则每次自增都要刷新 TTL，
+        // 与 Redis 后端「仅首次设置过期」的语义不一致 ——
+        // 失败计数会在持续尝试期间永不过期，锁定到期后用户一错就被再次锁定。
+        private static readonly ConcurrentDictionary<string, DateTime> IncrementExpireAt = new();
+
         public T Get<T>(string key) => (T)CacheHelper.GetCache(key);
         public void Set<T>(string key, T value, int expireMinutes) => CacheHelper.SetCache(key, value, expireMinutes);
         public bool Exists(string key) => CacheHelper.Exists(key);
-        public void Remove(string key) => CacheHelper.Remove(key);
+
+        public void Remove(string key)
+        {
+            // 一并清掉自增的到期记录，否则清零后再次自增会沿用上一轮的剩余 TTL
+            IncrementExpireAt.TryRemove(key, out _);
+            CacheHelper.Remove(key);
+        }
 
         public long Increment(string key, int expireMinutes)
         {
             lock (IncrementLock)
             {
+                var now = DateTime.Now;
+                // 没有记录或已到点，视为新一个计数周期，从现在重新计时
+                if (!IncrementExpireAt.TryGetValue(key, out var expireAt) || expireAt <= now)
+                {
+                    expireAt = now.AddMinutes(expireMinutes);
+                    IncrementExpireAt[key] = expireAt;
+                }
+
                 var current = CacheHelper.GetCache(key);
                 var next = (current is long value ? value : 0L) + 1;
-                CacheHelper.SetCache(key, next, expireMinutes);
+
+                // 按剩余时间写回，保持原到期点不变（至少 1 分钟，SetCache 以分钟为单位）
+                var remainMinutes = Math.Max(1, (int)Math.Ceiling((expireAt - now).TotalMinutes));
+                CacheHelper.SetCache(key, next, remainMinutes);
                 return next;
             }
         }
