@@ -970,6 +970,16 @@ namespace ZR.ServiceCore.Services
                     {
                         Path = $"{packageAi}/chat/index",
                         Meta = new Meta("AI 助手", "chat") { Permi = "ai:chat" }
+                    },
+                       new()
+                    {
+                        Path = $"{packageAi}/usage/index",
+                        Meta = new Meta("AI 用量", "list-dot") { Permi = "ai:usage:mine" }
+                    },
+                       new()
+                    {
+                        Path = $"{packagePrefix}/system/dict/index",
+                        Meta = new Meta("数据字典", "file-text") { Permi = "system:dict:list" }
                     }
                 }
                 },
