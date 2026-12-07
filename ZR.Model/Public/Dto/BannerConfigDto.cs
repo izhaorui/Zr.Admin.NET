@@ -81,4 +81,20 @@ namespace ZR.Model.Public.Dto
         [ExcelColumn(Name = "是否显示")]
         public string ShowStatusLabel { get; set; }
     }
+
+    /// <summary>
+    /// 广告排序保存对象
+    /// </summary>
+    public class BannerConfigSortDto
+    {
+        /// <summary>
+        /// 主键
+        /// </summary>
+        public int Id { get; set; }
+
+        /// <summary>
+        /// 排序id
+        /// </summary>
+        public int? SortId { get; set; }
+    }
 }

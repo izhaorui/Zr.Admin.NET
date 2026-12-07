@@ -137,6 +137,45 @@ namespace ZR.Admin.WebApi.Controllers.Public
         }
 
         /// <summary>
+        /// 批量保存排序
+        /// </summary>
+        /// <param name="parms">[{ id: 主键, sortId: 排序值 }]</param>
+        /// <returns></returns>
+        [HttpPut("changeSortBatch")]
+        [ActionPermissionFilter(Permission = "bannerconfig:edit")]
+        [Log(Title = "批量保存排序", BusinessType = BusinessType.UPDATE)]
+        public IActionResult ChangeSortBatch([FromBody] List<BannerConfigSortDto> parms)
+        {
+            var response = _BannerConfigService.UpdateSortBatch(parms);
+            return SUCCESS(response);
+        }
+
+        /// <summary>
+        /// 上架/下架（0.显示/上架 1.隐藏/下架）
+        /// </summary>
+        /// <param name="id">主键</param>
+        /// <param name="showStatus">是否显示 0.显示 1.隐藏</param>
+        /// <returns></returns>
+        [HttpPut("changeStatus")]
+        [ActionPermissionFilter(Permission = "bannerconfig:edit")]
+        [Log(Title = "广告上下架", BusinessType = BusinessType.UPDATE)]
+        public IActionResult ChangeStatus(int id = 0, int showStatus = 0)
+        {
+            if (id <= 0) { return ToResponse(ApiResult.Error(101, "请求参数错误")); }
+            if (showStatus != 0 && showStatus != 1) { return ToResponse(ApiResult.Error(101, "是否显示参数错误")); }
+
+            var model = _BannerConfigService.GetInfo(id);
+            if (model == null) { return ToResponse(ApiResult.Error("广告不存在")); }
+
+            var response = _BannerConfigService.Update(w => w.Id == id, it => new BannerConfig()
+            {
+                ShowStatus = showStatus,
+            });
+
+            return ToResponse(response);
+        }
+
+        /// <summary>
         /// 查询广告管理列表
         /// </summary>
         /// <param name="parm"></param>

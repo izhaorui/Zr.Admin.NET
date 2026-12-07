@@ -17,5 +17,12 @@ namespace ZR.Service.Public.IPublicService
 
         List<BannerConfigDto> GetBannerList(BannerConfigQueryDto parm);
         PagedInfo<BannerConfigDto> ExportList(BannerConfigQueryDto parm);
+
+        /// <summary>
+        /// 批量保存排序
+        /// </summary>
+        /// <param name="parms"></param>
+        /// <returns></returns>
+        int UpdateSortBatch(List<BannerConfigSortDto> parms);
     }
 }

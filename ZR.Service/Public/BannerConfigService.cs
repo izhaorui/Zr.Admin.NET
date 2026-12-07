@@ -1,3 +1,4 @@
+using Infrastructure;
 using Infrastructure.Attribute;
 using Mapster;
 using ZR.Model.Public;
@@ -117,6 +118,59 @@ namespace ZR.Service.Public
                 .ToList();
 
             return response.Adapt<List<BannerConfigDto>>();
+        }
+
+        /// <summary>
+        /// 批量保存排序
+        /// </summary>
+        /// <param name="parms"></param>
+        /// <returns></returns>
+        public int UpdateSortBatch(List<BannerConfigSortDto> parms)
+        {
+            // 校验放在事务之前，避免异常被吞成笼统的"保存失败"
+            if (parms == null || parms.Count == 0)
+            {
+                throw new CustomException("排序数据不能为空");
+            }
+
+            // 同一 id 重复提交时以最后一条为准
+            var items = parms.Where(x => x.Id > 0)
+                .GroupBy(x => x.Id)
+                .Select(g => g.Last())
+                .ToList();
+            if (items.Count == 0)
+            {
+                throw new CustomException("排序数据不能为空");
+            }
+
+            // 只更新已存在的广告，避免脏 id 穿透
+            var ids = items.Select(x => x.Id).ToList();
+            var existsIds = Queryable().Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToList();
+            var invalidIds = ids.Except(existsIds).ToList();
+            if (invalidIds.Count > 0)
+            {
+                throw new CustomException($"广告不存在：{string.Join(",", invalidIds)}");
+            }
+
+            var updateList = items.Select(x => new BannerConfig
+            {
+                Id = x.Id,
+                SortId = x.SortId,
+            }).ToList();
+
+            var result = UseTran(() =>
+            {
+                Context.Updateable(updateList)
+                    .WhereColumns(it => new { it.Id })
+                    .UpdateColumns(it => new { it.SortId })
+                    .ExecuteCommand();
+            });
+            if (!result.IsSuccess)
+            {
+                throw result.ErrorException ?? new CustomException("批量保存排序失败：" + result.ErrorMessage);
+            }
+
+            return updateList.Count;
         }
     }
 }
