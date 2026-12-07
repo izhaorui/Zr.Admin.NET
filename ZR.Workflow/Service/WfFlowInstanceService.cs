@@ -312,6 +312,17 @@ namespace ZR.Workflow.Service
         }
 
         /// <summary>
+        /// 实例读取权限（按 Id 校验，供 Workflow 其他子模块复用同一口径，如审批评论）。
+        /// 实例不存在时抛"流程实例不存在"；无权限时抛"无权查看该流程实例"。
+        /// </summary>
+        public void EnsureInstanceReadable(long instanceId, long? viewerId, bool adminView = false)
+        {
+            var inst = Queryable().First(i => i.InstanceId == instanceId)
+                ?? throw new CustomException("流程实例不存在");
+            EnsureInstanceReadable(inst, viewerId, adminView);
+        }
+
+        /// <summary>
         /// 实例读取权限：管理员、申请人、该实例任务的审批人/被委托人、抄送接收人可读，
         /// 防止凭自增 InstanceId 越权拉取他人申请内容。
         /// </summary>

@@ -11,6 +11,11 @@ namespace ZR.Workflow.Service.IService
         /// 非申请人/审批人/代审人/抄送人且非管理员时抛异常（不能只靠字段权限做访问控制）。
         /// </summary>
         WfFlowInstanceDto GetInfo(long instanceId, long? viewerId = null, bool adminView = false);
+        /// <summary>
+        /// 实例读取权限校验：管理员、申请人、该实例任务的审批人/被委托人、抄送接收人可读，
+        /// 其余抛"无权查看该流程实例"。供 Workflow 其他子模块（如审批评论）复用同一口径。
+        /// </summary>
+        void EnsureInstanceReadable(long instanceId, long? viewerId, bool adminView = false);
         long Start(WfFlowInstanceDto dto, LoginUser user);
         /// <summary>
         /// 驳回后重新提交：申请人修改内容再次发起，回到首节点重新审批。

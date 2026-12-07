@@ -23,7 +23,11 @@ namespace ZR.Workflow.Controllers
         [ActionPermissionFilter(Permission = "common")]
         public IActionResult QueryList([FromQuery] WfFlowCommentQueryDto parm)
         {
-            return SUCCESS(_service.GetList(parm));
+            // 登录即放行（与实例详情同口径），但数据范围由服务层按实例读取权限收敛：
+            // 只有管理员/申请人/审批人(含代审)/抄送人能读该实例的意见，避免凭 InstanceId 越权拉取。
+            var viewerId = HttpContext.GetUId();
+            var adminView = HttpContext.IsAdmin();
+            return SUCCESS(_service.GetList(parm, viewerId, adminView));
         }
 
         /// <summary>
