@@ -19,7 +19,13 @@ namespace ZR.Workflow.Service
         {
             var query = BuildRecordQuery()
                 .WhereIF(parm.InstanceId != null, (r, n, i, d) => r.InstanceId == parm.InstanceId)
-                .WhereIF(!string.IsNullOrEmpty(parm.Title), (r, n, i, d) => i.Title.Contains(parm.Title));
+                .WhereIF(!string.IsNullOrEmpty(parm.Title), (r, n, i, d) => i.Title.Contains(parm.Title))
+                // 关键字：标题 / 发起人 / 流程名（留空不过滤）
+                .WhereIF(!string.IsNullOrEmpty(parm.Keyword), (r, n, i, d) =>
+                    i.Title.Contains(parm.Keyword) || i.ApplyNickName.Contains(parm.Keyword)
+                    || i.FlowName.Contains(parm.Keyword) || d.FlowName.Contains(parm.Keyword))
+                .WhereIF(parm.BeginTime != null, (r, n, i, d) => r.Create_time >= parm.BeginTime)
+                .WhereIF(parm.EndTime != null, (r, n, i, d) => r.Create_time <= parm.EndTime);
 
             if (!adminView)
             {
@@ -64,6 +70,12 @@ namespace ZR.Workflow.Service
                 .Where((r, n, i, d) => r.OperatorId == userId)
                 .WhereIF(parm.InstanceId != null, (r, n, i, d) => r.InstanceId == parm.InstanceId)
                 .WhereIF(!string.IsNullOrEmpty(parm.Title), (r, n, i, d) => i.Title.Contains(parm.Title))
+                // 关键字：标题 / 发起人 / 流程名（与审批记录列表同口径）
+                .WhereIF(!string.IsNullOrEmpty(parm.Keyword), (r, n, i, d) =>
+                    i.Title.Contains(parm.Keyword) || i.ApplyNickName.Contains(parm.Keyword)
+                    || i.FlowName.Contains(parm.Keyword) || d.FlowName.Contains(parm.Keyword))
+                .WhereIF(parm.BeginTime != null, (r, n, i, d) => r.Create_time >= parm.BeginTime)
+                .WhereIF(parm.EndTime != null, (r, n, i, d) => r.Create_time <= parm.EndTime)
                 .OrderBy(r => r.RecordId, OrderByType.Desc)
                 .Select((r, n, i, d) => new WfFlowRecordDto
                 {

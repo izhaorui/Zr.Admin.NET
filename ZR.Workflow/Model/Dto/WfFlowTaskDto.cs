@@ -7,6 +7,12 @@ namespace ZR.Workflow.Model.Dto
     {
         /// <summary>申请标题</summary>
         public string Title { get; set; }
+        /// <summary>关键字：模糊匹配申请标题 / 发起人昵称 / 流程名称</summary>
+        public string Keyword { get; set; }
+        /// <summary>开始时间（含）：待办按任务到达时间、已办按办理时间过滤</summary>
+        public DateTime? BeginTime { get; set; }
+        /// <summary>结束时间（含）</summary>
+        public DateTime? EndTime { get; set; }
         /// <summary>实例Id</summary>
         public long? InstanceId { get; set; }
         /// <summary>任务状态</summary>

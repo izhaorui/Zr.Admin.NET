@@ -10,6 +10,15 @@ namespace ZR.Workflow.Model.Dto
 
         /// <summary>申请标题（模糊，关联实例表）</summary>
         public string Title { get; set; }
+
+        /// <summary>关键字：模糊匹配申请标题 / 发起人昵称 / 流程名称</summary>
+        public string Keyword { get; set; }
+
+        /// <summary>开始时间（含）：按记录产生时间过滤</summary>
+        public DateTime? BeginTime { get; set; }
+
+        /// <summary>结束时间（含）</summary>
+        public DateTime? EndTime { get; set; }
     }
 
     /// <summary>

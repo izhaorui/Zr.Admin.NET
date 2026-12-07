@@ -23,11 +23,24 @@ namespace ZR.Workflow.Service
 
         private ISugarQueryable<WfFlowTaskDto> GetTaskList(WfFlowTaskQueryDto parm, long userId, int status)
         {
+            // 时间范围与列表展示的时间列保持一致：已办看不到「到达时间」而看「办理时间」
+            var useHandleTime = status == (int)WfTaskStatus.Done;
+            var keyword = parm.Keyword;
+            var beginTime = parm.BeginTime;
+            var endTime = parm.EndTime;
             return Queryable()
                 .InnerJoin<WfFlowInstance>((t, i) => t.InstanceId == i.InstanceId)
                 .LeftJoin<WfFlowDefinition>((t, i, d) => i.FlowId == d.FlowId)
                 .Where((t, i, d) => (t.AssigneeId == userId || t.DelegateId == userId) && t.Status == status)
                 .WhereIF(!string.IsNullOrEmpty(parm.Title), (t, i, d) => i.Title.Contains(parm.Title))
+                // 关键字：标题 / 发起人 / 流程名（实例快照与定义表任一命中即可）
+                .WhereIF(!string.IsNullOrEmpty(keyword), (t, i, d) =>
+                    i.Title.Contains(keyword) || i.ApplyNickName.Contains(keyword)
+                    || i.FlowName.Contains(keyword) || d.FlowName.Contains(keyword))
+                .WhereIF(useHandleTime && beginTime != null, (t, i, d) => t.HandleTime >= beginTime)
+                .WhereIF(!useHandleTime && beginTime != null, (t, i, d) => t.Create_time >= beginTime)
+                .WhereIF(useHandleTime && endTime != null, (t, i, d) => t.HandleTime <= endTime)
+                .WhereIF(!useHandleTime && endTime != null, (t, i, d) => t.Create_time <= endTime)
                 .Select((t, i, d) => new WfFlowTaskDto
                 {
                     TaskId = t.TaskId,
