@@ -1,10 +1,9 @@
 using Infrastructure.Captcha;
 using Microsoft.AspNetCore.Mvc;
+using ZR.Admin.WebApi.Extensions;
 using ZR.Model.Models;
 using ZR.Model.System;
-using ZR.Admin.WebApi.Extensions;
 using ZR.Model.System.Dto;
-using ZR.ServiceCore.Middleware;
 using ZR.ServiceCore.Model.Dto;
 
 namespace ZR.Admin.WebApi.Controllers.System
@@ -534,7 +533,7 @@ namespace ZR.Admin.WebApi.Controllers.System
         /// </summary>
         /// <param name="loginBody">登录对象</param>
         /// <returns></returns>
-        [Route("PhoneLogin")]
+        [Route("phoneLogin")]
         [HttpPost]
         // 同 /login：请求脱敏后保留便于排障（短信码 phoneCode 会打码），响应含 JWT 与设备凭据不落日志
         [Log(Title = "手机号登录", IsSaveResponseData = false)]
