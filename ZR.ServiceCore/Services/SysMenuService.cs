@@ -980,6 +980,11 @@ namespace ZR.ServiceCore.Services
                     {
                         Path = $"{packagePrefix}/system/dict/index",
                         Meta = new Meta("数据字典", "file-text") { Permi = "system:dict:list" }
+                    },
+                       new()
+                    {
+                        Path = $"{packagePrefix}/public/banner/index",
+                        Meta = new Meta("广告管理", "setting") { Permi = "bannerconfig:list" }
                     }
                 }
                 },
