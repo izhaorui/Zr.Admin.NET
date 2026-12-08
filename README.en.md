@@ -58,12 +58,12 @@ dotnet run --project ZR.Admin.WebApi -- -i
 ## 🍿 Online experience
 
 - Official documentation：http://www.izhaorui.cn/doc
-- Join a group chat：[立即加入](http://www.izhaorui.cn/doc/contact.html)
+- Join a group chat：[join](http://www.izhaorui.cn/doc/contact.html)
 - Vue3 experience：[http://www.izhaorui.cn/vue3](http://www.izhaorui.cn/vue3)
 - UniApp (Vue2) experience：[http://www.izhaorui.cn/h5](http://www.izhaorui.cn/h5)
 - UniApp (Vue3) experience：[http://www.izhaorui.cn/uplus](http://www.izhaorui.cn/uplus)
 - Workflow mobile (Vue3 + TS) experience：[http://www.izhaorui.cn/wf](http://www.izhaorui.cn/wf)
-- account/password：admin/123456
+- account/password：user/123456
 
 | H5                                                                                     | WeChat mini program                                                                  |
 | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |

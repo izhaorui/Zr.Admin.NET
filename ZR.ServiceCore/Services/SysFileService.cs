@@ -31,6 +31,12 @@ namespace ZR.ServiceCore.Services
         private readonly IOssProviderFactory _ossProviderFactory;
         private OptionsSetting OptionsSetting;
 
+        /// <summary>
+        /// 上传安全事件日志（拒绝原因、用户、文件名）。上传被拦是安全信号，必须留痕，
+        /// 否则被扫描/被刷时无法回溯是谁在传什么。
+        /// </summary>
+        private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
+
         public SysFileService(ISysConfigService sysConfigService, IOssProviderFactory ossProviderFactory, IOptions<OptionsSetting> options)
         {
             SysConfigService = sysConfigService;
@@ -52,7 +58,10 @@ namespace ZR.ServiceCore.Services
             // FileDir / FileName 都由客户端传入，必须先清洗再拼路径：
             // 否则 fileDir=../../ 或 fileName=..\..\web.config 就能把文件写到 wwwroot 之外，覆盖配置或 DLL。
             var fileDir = FileUtil.SanitizeRelativePath(dto.FileDir);
-            string fileExt = Path.GetExtension(formFile.FileName);
+            // 扩展名只清洗一次，之后的黑名单/白名单/落盘/落库全部用这一个值，
+            // 避免"校验用原始扩展名、落盘用清洗后的扩展名"造成 a.png::$DATA 这类绕过。
+            string fileExt = SanitizeFileExt(Path.GetExtension(formFile.FileName));
+            string realName = FileUtil.SanitizeFileName(formFile.FileName);
             ValidateFileSize(formFile);
             ValidateFileExt(fileExt);
             await ValidateFileSignatureAsync(formFile, fileExt);
@@ -60,11 +69,8 @@ namespace ZR.ServiceCore.Services
 
             string filePath = GetdirPath(fileDir);
             string finalFilePath = Path.GetFullPath(Path.Combine(rootPath, filePath, fileName));
-            // 兜底：清洗后仍要求最终路径落在存储根目录内（防异常字符组合或符号链接绕过）
-            if (!FileUtil.IsPathUnder(rootPath, finalFilePath))
-            {
-                throw new CustomException(ResultCode.PARAM_ERROR, "文件存储路径不合法");
-            }
+            var detail = $"{fileDir}/{fileName}";
+            ValidateFilePath(rootPath, finalFilePath, detail);
             double fileSize = Math.Round(formFile.Length / 1024.0, 2);
 
             var targetDir = Path.GetDirectoryName(finalFilePath);
@@ -73,11 +79,30 @@ namespace ZR.ServiceCore.Services
                 Directory.CreateDirectory(targetDir);
             }
 
-            await using (var uploadStream = await CreateUploadStreamAsync(formFile, dto.Quality, fileExt))
-            await using (var fileStream = new FileStream(finalFilePath, FileMode.Create, FileAccess.Write, FileShare.None))
+            // 先写临时文件再原子改名：写入中断 / 落库失败不会留下半截文件，
+            // File.Move 在目标存在时抛 IOException，因此不会覆盖已有的同名静态文件。
+            string tempPath = Path.Combine(targetDir ?? rootPath, HashFileName() + ".tmp");
+            try
             {
-                fileSize = Math.Round(uploadStream.Length / 1024.0, 2); // 更新文件大小为压缩后的大小
-                await uploadStream.CopyToAsync(fileStream);
+                await using (var uploadStream = await CreateUploadStreamAsync(formFile, dto.Quality, fileExt))
+                await using (var fileStream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+                {
+                    await uploadStream.CopyToAsync(fileStream, 81920);
+                }
+
+                finalFilePath = MoveToUniquePath(tempPath, finalFilePath);
+                fileName = Path.GetFileName(finalFilePath);
+            }
+            catch (CustomException)
+            {
+                TryDeleteFile(tempPath);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                TryDeleteFile(tempPath);
+                logger.Error(ex, $"文件写入失败：path={finalFilePath}，user={userName}");
+                throw new CustomException(ResultCode.FAIL, "文件保存失败，请稍后重试");
             }
 
             string uploadUrl = OptionsSetting.Upload.UploadUrl;
@@ -85,17 +110,28 @@ namespace ZR.ServiceCore.Services
             Uri baseUri = new(uploadUrl);
             Uri fullUrl = new(baseUri, accessPath);
 
-            SysFile file = new(formFile.FileName, fileName, fileExt, fileSize + "kb", filePath, userName)
+            SysFile file = new(realName, fileName, fileExt, fileSize + "kb", filePath, userName)
             {
                 StoreType = (int)StoreType.LOCAL,
-                FileType = formFile.ContentType,
+                // MIME 由服务端按扩展名推导，不再直接采信客户端提交的 ContentType
+                FileType = GetMimeType(fileExt),
                 FileUrl = finalFilePath.Replace("\\", "/"),
                 AccessUrl = fullUrl.AbsoluteUri,
                 ClassifyType = clasifyType,
                 CategoryId = dto.CategoryId,
             };
 
-            file.Id = await InsertFile(file);
+            try
+            {
+                file.Id = await InsertFile(file);
+            }
+            catch
+            {
+                // 落库失败回收已写入的文件，避免 wwwroot 下堆积无记录的孤儿文件
+                TryDeleteFile(finalFilePath);
+                throw;
+            }
+
             return file;
         }
         //public async Task<SysFile> SaveFileToLocal(string rootPath, string fileName, string fileDir, string userName, IFormFile formFile)
@@ -106,6 +142,7 @@ namespace ZR.ServiceCore.Services
         {
             return await SaveFileToLocal(rootPath, dto, userName, dto.ClassifyType, formFile);
         }
+
         /// <summary>
         /// 上传文件到对象存储(OSS)
         /// </summary>
@@ -120,13 +157,17 @@ namespace ZR.ServiceCore.Services
             // 避免"类型记成 S3、实际却用阿里云客户端上传"的错配
             var ossProvider = _ossProviderFactory.Get(storeType);
 
-            string fileExt = string.IsNullOrWhiteSpace(file.FileExt) ? Path.GetExtension(formFile.FileName) : file.FileExt;
+            // 与本地存储同一套规则：扩展名统一清洗一次，校验、落库、对象 key 全部用这个值
+            string fileExt = SanitizeFileExt(string.IsNullOrWhiteSpace(file.FileExt) ? Path.GetExtension(formFile.FileName) : file.FileExt);
             file.FileExt = fileExt;
+            file.RealName = FileUtil.SanitizeFileName(string.IsNullOrWhiteSpace(file.RealName) ? formFile.FileName : file.RealName);
             ValidateFileSize(formFile);
             ValidateFileExt(fileExt);
             await ValidateFileSignatureAsync(formFile, fileExt);
             file.FileName = BuildFileName(file.FileName, fileExt);
             file.StorePath = GetdirPath(file.StorePath);
+            // MIME 由服务端按扩展名推导，不再直接采信客户端提交的 ContentType
+            file.FileType = GetMimeType(fileExt);
 
             string finalPath = CombineOssPath(file.StorePath, file.FileName);
             HttpStatusCode statusCode;
@@ -180,6 +221,15 @@ namespace ZR.ServiceCore.Services
             return string.IsNullOrEmpty(safe) ? "unknown" : safe;
         }
 
+        private void ValidateFilePath(string rootPath, string finalFilePath, string detail)
+        {
+            // 只校验最终路径是否仍在存储根目录下：客户端可控的 fileDir/fileName 不能把文件写到 wwwroot 之外
+            if (!FileUtil.IsPathUnder(rootPath, finalFilePath))
+            {
+                throw Reject("文件存储路径不合法", detail);
+            }
+        }
+
         public string HashFileName(string str = null)
         {
             if (string.IsNullOrEmpty(str))
@@ -208,8 +258,9 @@ namespace ZR.ServiceCore.Services
 
         private string BuildFileName(string sourceName, string fileExt)
         {
-            // 自定义文件名同样来自客户端：清洗掉路径分隔符与非法字符，避免 ..\..\web.config 这类写法
-            var safeSourceName = FileUtil.SanitizeFileName(sourceName);
+            // 自定义文件名同样来自客户端：清洗掉路径分隔符、非法字符与 HTML/XSS 相关字符，
+            // 避免 ..\..\web.config 这类写法，也避免 AccessUrl 里出现可破坏 <img src=""> 的引号/尖括号
+            var safeSourceName = SanitizeUploadName(sourceName);
             var safeFileExt = SanitizeFileExt(fileExt);
             var finalName = safeSourceName.IsEmpty() ? HashFileName() : safeSourceName;
 
@@ -223,8 +274,9 @@ namespace ZR.ServiceCore.Services
         }
 
         /// <summary>
-        /// 规范化扩展名：只保留字母、数字与点并以点开头（如 .png），最长 11 位。
-        /// 扩展名同样来自客户端，不能让 ".png/../../x" 这类值参与拼路径。
+        /// 规范化扩展名：只保留字母、数字与点并以点开头（如 .png），最长 12 位，统一小写。
+        /// 扩展名同样来自客户端，不能让 ".png/../../x" 这类值参与拼路径；
+        /// 遇到非法字符立即截断（".png::$DATA" → ".png"），否则会被拼成 ".pngDATA" 绕过魔数校验。
         /// </summary>
         private static string SanitizeFileExt(string fileExt)
         {
@@ -240,6 +292,10 @@ namespace ZR.ServiceCore.Services
                 {
                     builder.Append(ch);
                 }
+                else
+                {
+                    break;
+                }
             }
 
             var safe = builder.ToString().Trim('.');
@@ -248,8 +304,33 @@ namespace ZR.ServiceCore.Services
                 return string.Empty;
             }
 
-            safe = "." + safe;
-            return safe.Length > 11 ? safe.Substring(0, 11) : safe;
+            safe = "." + safe.ToLowerInvariant();
+            return safe.Length > 12 ? safe.Substring(0, 12) : safe;
+        }
+
+        /// <summary>
+        /// 清洗落盘用的文件名主体：在 <see cref="FileUtil.SanitizeFileName"/> 基础上再做字符白名单，
+        /// 只允许 字母/数字（含中文）/点/减号/下划线/圆括号。
+        /// 这样做是因为 Linux 下 &lt; &gt; " ' 都是合法文件名字符，会原样出现在拼接出来的 AccessUrl 里，
+        /// 前端渲染成 &lt;img src="..."&gt; 时可能破属性形成 XSS。
+        /// </summary>
+        private static string SanitizeUploadName(string name)
+        {
+            var safe = FileUtil.SanitizeFileName(name);
+            if (safe.Length == 0)
+            {
+                return string.Empty;
+            }
+
+            var builder = new StringBuilder(safe.Length);
+            foreach (var ch in safe)
+            {
+                builder.Append(char.IsLetterOrDigit(ch) || ch is '.' or '-' or '_' or '(' or ')' ? ch : '_');
+            }
+
+            var result = builder.ToString().Trim('.', '_', '-');
+            // 名字主体被清空（如纯符号）时回退成随机名
+            return result.Length == 0 ? string.Empty : result;
         }
 
         /// <summary>
@@ -261,25 +342,49 @@ namespace ZR.ServiceCore.Services
             var maxMb = OptionsSetting?.Upload?.MaxSize ?? 0;
             if (maxMb > 0 && formFile.Length > maxMb * 1024L * 1024L)
             {
-                throw new CustomException(ResultCode.PARAM_ERROR, $"上传失败，文件不能超过 {maxMb} MB");
+                throw Reject($"上传失败，文件不能超过 {maxMb} MB", $"{formFile.FileName} 长度={formFile.Length}");
             }
         }
 
         /// <summary>
-        /// 扩展名校验：先白名单（Upload.AllowedExt，空则不启用），再黑名单（Upload.NotAllowedExt）。
+        /// 代码级强制禁止的扩展名：Web 服务器 / 运行时可能当作脚本执行的后缀（webshell 常用类型）。
+        /// 与 appsettings 的 NotAllowedExt 取并集，不依赖配置——配置漏配、写错或多宿主各自维护时，
+        /// 只要有人在 wwwroot（或 nginx 的 uploads 静态目录）下落地 .php 并被 php-fpm 接管就是 RCE。
+        /// </summary>
+        private static readonly HashSet<string> ForbiddenExt = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".php", ".php3", ".php4", ".php5", ".php7", ".phtml", ".pht", ".phar",
+            ".asp", ".aspx", ".ashx", ".asmx", ".ascx",
+            ".jsp", ".jspx", ".jspf",
+            ".cgi", ".pl", ".py", ".sh", ".bash", ".so", ".dll",
+            ".exe", ".bat", ".cmd", ".com",
+            ".cshtml", ".razor", ".htaccess", ".htpasswd",
+            // 同源可执行/可渲染的类型：落到 wwwroot 被浏览器当文档打开就是存储型 XSS
+            // （svg 可内嵌 script，html/htm/xhtml 直接执行，js/mjs 可被引用加载）。
+            // 原先只靠 appsettings 的 notAllowedExt，配置漏改或换宿主就失效，这里做成代码级硬约束。
+            ".html", ".htm", ".xhtml", ".svg", ".svgz", ".js", ".mjs"
+        };
+
+        /// <summary>
+        /// 扩展名校验：先强制黑名单（代码级），再白名单（Upload.AllowedExt，空则不启用），最后配置黑名单。
         /// 均不区分大小写（原先 ".php" 拦不住 ".PHP"）。
         /// 放在服务层，让本地 / OSS 两条链路以及所有调用方都受同一规则约束。
         /// </summary>
         private void ValidateFileExt(string fileExt)
         {
-            var ext = fileExt?.Trim() ?? string.Empty;
+            var ext = fileExt?.Trim().ToLowerInvariant() ?? string.Empty;
+
+            if (ext.Length > 0 && IsForbiddenExt(ext))
+            {
+                throw Reject($"上传失败，禁止上传可执行文件类型：{ext}", ext);
+            }
 
             // 白名单：配置了才生效，空数组保持历史行为（只走黑名单），避免挡住 .zip/.docx/.mp4 等业务类型
             var allowedExt = OptionsSetting?.Upload?.AllowedExt;
             if (allowedExt is { Length: > 0 }
                 && (ext.Length == 0 || !allowedExt.Contains(ext, StringComparer.OrdinalIgnoreCase)))
             {
-                throw new CustomException(ResultCode.PARAM_ERROR, $"上传失败，不支持的文件类型：{ext}");
+                throw Reject($"上传失败，不支持的文件类型：{ext}", ext);
             }
 
             // 无扩展名且未启用白名单：沿用原行为（黑名单无从匹配），不额外阻断
@@ -288,87 +393,92 @@ namespace ZR.ServiceCore.Services
                 return;
             }
 
+            if (IsNotAllowedExt(ext))
+            {
+                throw Reject($"上传失败，未经允许上传类型：{ext}", ext);
+            }
+        }
+
+        private static bool IsForbiddenExt(string ext) => ForbiddenExt.Contains(ext);
+
+        private bool IsNotAllowedExt(string ext)
+        {
             var notAllowedExt = OptionsSetting?.Upload?.NotAllowedExt;
             if (notAllowedExt == null || notAllowedExt.Length == 0)
             {
-                return;
+                return false;
             }
 
             foreach (var item in notAllowedExt)
             {
                 if (string.Equals(item?.Trim(), ext, StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new CustomException(ResultCode.PARAM_ERROR, $"上传失败，未经允许上传类型：{ext}");
+                    return true;
                 }
             }
+            return false;
         }
 
         /// <summary>
-        /// 文件头（魔数）特征表：只收录文件头固定、业务常见且值得防伪的类型。
-        /// 表中没有的扩展名不做魔数校验，避免误伤 .dwg/.psd 等无统一头的格式。
+        /// 拒绝上传并留痕：原先所有拒绝都直接 throw，日志里查不到"谁在传什么被拦"，
+        /// 被扫描/被探测时完全不可观测。
         /// </summary>
-        private static readonly Dictionary<string, byte[][]> SignatureMap = new(StringComparer.OrdinalIgnoreCase)
+        private CustomException Reject(string message, string detail = "")
         {
-            [".png"] = [[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]],
-            [".jpg"] = [[0xFF, 0xD8, 0xFF]],
-            [".jpeg"] = [[0xFF, 0xD8, 0xFF]],
-            [".gif"] = [Encoding.ASCII.GetBytes("GIF8")],
-            [".bmp"] = [Encoding.ASCII.GetBytes("BM")],
-            [".pdf"] = [Encoding.ASCII.GetBytes("%PDF")],
-            // Office 新格式（docx/xlsx/pptx）本质是 zip 容器
-            [".zip"] = [[0x50, 0x4B, 0x03, 0x04]],
-            [".docx"] = [[0x50, 0x4B, 0x03, 0x04]],
-            [".xlsx"] = [[0x50, 0x4B, 0x03, 0x04]],
-            [".pptx"] = [[0x50, 0x4B, 0x03, 0x04]],
-        };
+            var safeUser = SanitizeForLog(App.UserName);
+            var safeDetail = SanitizeForLog(detail);
+            logger.Warn($"上传被拒绝：{message}，user={safeUser}，file={safeDetail}");
+            return new CustomException(ResultCode.PARAM_ERROR, message);
+        }
+
+        private static string SanitizeForLog(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                return string.Empty;
+            }
+
+            var builder = new StringBuilder(value.Length);
+            foreach (var ch in value)
+            {
+                builder.Append(ch is '\r' or '\n' or '\t' ? ' ' : ch);
+            }
+            return builder.ToString();
+        }
 
         /// <summary>
-        /// 校验文件内容与扩展名是否一致，拦截「HTML/脚本改名成 .png」这类只改扩展名的绕过。
-        /// 仅对 SignatureMap 中登记的类型生效，Upload.CheckFileSignature=false 可整体关闭。
-        /// IFormFile.OpenReadStream() 可重复打开，读头不影响后续落盘/上云；读取失败按内容为空拒绝。
+        /// 图片魔数校验：只拦「HTML/脚本改名成图片」这类最廉价的绕过，Upload.CheckFileSignature=false 可关闭。
+        /// 非图片类型不做内容校验，避免误伤业务文件。
         /// </summary>
         private async Task ValidateFileSignatureAsync(IFormFile formFile, string fileExt)
         {
-            if (OptionsSetting?.Upload?.CheckFileSignature != true || string.IsNullOrWhiteSpace(fileExt))
+            if (OptionsSetting?.Upload?.CheckFileSignature != true)
             {
                 return;
             }
 
-            var ext = fileExt.Trim().ToLowerInvariant();
-
-            // webp 头是 RIFF + offset 8 处的 WEBP，结构与其他类型不同，单独判断
-            if (ext == ".webp")
-            {
-                var webpHead = await ReadHeadAsync(formFile, 12);
-                if (webpHead.Length < 12
-                    || !webpHead.AsSpan(0, 4).SequenceEqual(Encoding.ASCII.GetBytes("RIFF"))
-                    || !webpHead.AsSpan(8, 4).SequenceEqual(Encoding.ASCII.GetBytes("WEBP")))
-                {
-                    throw new CustomException(ResultCode.PARAM_ERROR, "上传失败，文件内容与扩展名不符");
-                }
-                return;
-            }
-
-            if (!SignatureMap.TryGetValue(ext, out var signatures))
-            {
-                return;
-            }
-
+            var ext = fileExt?.ToLowerInvariant() ?? string.Empty;
             var head = await ReadHeadAsync(formFile, 12);
             if (head.Length == 0)
             {
-                throw new CustomException(ResultCode.PARAM_ERROR, "上传失败，文件内容为空");
+                throw Reject("上传失败，文件内容为空", ext);
             }
 
-            foreach (var signature in signatures)
+            var match = ext switch
             {
-                if (head.Length >= signature.Length && head.AsSpan(0, signature.Length).SequenceEqual(signature))
-                {
-                    return;
-                }
-            }
+                ".png" => head.Length >= 4 && head[0] == 0x89 && head[1] == 0x50 && head[2] == 0x4E && head[3] == 0x47,
+                ".jpg" or ".jpeg" => head.Length >= 3 && head[0] == 0xFF && head[1] == 0xD8 && head[2] == 0xFF,
+                ".gif" => head.Length >= 4 && head[0] == 'G' && head[1] == 'I' && head[2] == 'F' && head[3] == '8',
+                ".bmp" => head.Length >= 2 && head[0] == 'B' && head[1] == 'M',
+                ".webp" => head.Length >= 12 && head[0] == 'R' && head[1] == 'I' && head[2] == 'F' && head[3] == 'F'
+                           && head[8] == 'W' && head[9] == 'E' && head[10] == 'B' && head[11] == 'P',
+                _ => true
+            };
 
-            throw new CustomException(ResultCode.PARAM_ERROR, $"上传失败，文件内容与扩展名（{ext}）不符");
+            if (!match)
+            {
+                throw Reject($"上传失败，文件内容与扩展名（{ext}）不符", $"{ext} 长度={head.Length}");
+            }
         }
 
         /// <summary>
@@ -390,6 +500,79 @@ namespace ZR.ServiceCore.Services
             }
             return read == length ? buffer : buffer[..read];
         }
+
+        /// <summary>
+        /// 把临时文件改名为目标文件名；目标已存在时自动改为 name(1).ext、name(2).ext……
+        /// File.Move 在目标存在时会抛 IOException，因此不可能覆盖既有文件（含 wwwroot 下的静态资源）。
+        /// </summary>
+        private static string MoveToUniquePath(string tempPath, string targetPath)
+        {
+            var dir = Path.GetDirectoryName(targetPath) ?? string.Empty;
+            var name = Path.GetFileNameWithoutExtension(targetPath);
+            var ext = Path.GetExtension(targetPath);
+            var candidate = targetPath;
+
+            for (var i = 1; i <= 20; i++)
+            {
+                try
+                {
+                    File.Move(tempPath, candidate);
+                    return candidate;
+                }
+                catch (IOException) when (File.Exists(candidate))
+                {
+                    candidate = Path.Combine(dir, $"{name}({i}){ext}");
+                }
+            }
+
+            throw new CustomException(ResultCode.FAIL, "上传失败，同名文件过多，请稍后重试");
+        }
+
+        private static void TryDeleteFile(string path)
+        {
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+                {
+                    File.Delete(path);
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, $"清理上传残留文件失败：path={path}");
+            }
+        }
+
+        /// <summary>
+        /// 扩展名 → MIME：服务端按扩展名推导，不采信客户端 ContentType（避免 .png 被声明成 text/html）。
+        /// </summary>
+        private static string GetMimeType(string fileExt) => fileExt?.ToLowerInvariant() switch
+        {
+            ".png" => "image/png",
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".gif" => "image/gif",
+            ".bmp" => "image/bmp",
+            ".webp" => "image/webp",
+            ".pdf" => "application/pdf",
+            ".txt" => "text/plain",
+            ".csv" => "text/csv",
+            ".doc" => "application/msword",
+            ".docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ".xls" => "application/vnd.ms-excel",
+            ".xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ".ppt" => "application/vnd.ms-powerpoint",
+            ".pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            ".zip" => "application/zip",
+            ".rar" => "application/vnd.rar",
+            ".7z" => "application/x-7z-compressed",
+            ".mp4" => "video/mp4",
+            ".mov" => "video/quicktime",
+            ".avi" => "video/x-msvideo",
+            ".mp3" => "audio/mpeg",
+            ".wav" => "audio/wav",
+            ".json" => "application/json",
+            _ => "application/octet-stream"
+        };
 
         /// <summary>
         /// 上传流：直接返回原始文件流。
