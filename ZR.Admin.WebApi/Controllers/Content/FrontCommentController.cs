@@ -106,6 +106,12 @@ namespace ZR.Admin.WebApi.Controllers
         [HttpGet("mylist")]
         public IActionResult QueryMyCommentList([FromQuery] MessageQueryDto parm)
         {
+            var uid = HttpContextExtension.GetUId(HttpContext);
+            if (uid <= 0) { return ToResponse(ResultCode.DENY); }
+
+            //必须绑定当前登录用户，禁止前端传入 userId 越权查询他人评论
+            parm.UserId = uid;
+
             PagedInfo<ArticleCommentDto> response = messageService.GetMyMessageList(parm);
 
             return SUCCESS(response);

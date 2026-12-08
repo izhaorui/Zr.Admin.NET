@@ -237,10 +237,17 @@ namespace ZR.Service.Content
         /// <returns></returns>
         public PagedInfo<ArticleCommentDto> GetMyMessageList(MessageQueryDto dto)
         {
+            if (dto.UserId == null || dto.UserId <= 0)
+            {
+                throw new CustomException("查询我的评论必须指定用户");
+            }
+            var userId = dto.UserId.Value;
+
             var predicate = Expressionable.Create<ArticleComment>();
             predicate.And(it => it.IsDelete == 0);
             //predicate.And(it => it.ParentId == dto.MId);
-            predicate.AndIF(dto.UserId != null, it => it.UserId == dto.UserId);
+            //我的评论强制按当前用户过滤，不能查全量
+            predicate.And(it => it.UserId == userId);
             predicate.AndIF(dto.CommentId > 0, it => it.CommentId > dto.CommentId);//分页使用
             predicate.AndIF(dto.BeginAddTime != null, it => it.AddTime >= dto.BeginAddTime && it.AddTime <= dto.EndAddTime);//分页使用
 
