@@ -443,6 +443,8 @@ namespace ZR.Admin.WebApi.Controllers.System
         /// <param name="dto"></param>
         /// <returns></returns>
         [HttpPost("/scanLogin")]
+        // 此前未标注过滤器：虽非匿名端点（中间件已要求登录），但缺少统一的登录级权限标记
+        [ActionPermissionFilter(Permission = "common")]
         [Log(Title = "扫码登录")]
         public IActionResult ScanLogin([FromBody] ScanDto dto)
         {
@@ -607,6 +609,7 @@ namespace ZR.Admin.WebApi.Controllers.System
         /// <returns></returns>
         [Route("/unlockscreen")]
         [HttpPost]
+        [ActionPermissionFilter(Permission = "common")]
         [Log(Title = "解锁屏幕")]
         public IActionResult Unlockscreen([FromBody] LoginBodyDto dto)
         {

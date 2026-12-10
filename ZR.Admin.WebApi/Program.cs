@@ -242,6 +242,9 @@ app.UseMiddleware<GlobalExceptionMiddleware>();
 app.UseMiddleware<TenantResolveMiddleware>();
 //启用认证中间件（必须在 UseAuthorization 之前）
 app.UseAuthentication();
+//演示模式只读闸门：必须在 JwtAuthMiddleware 之前 —— 匿名端点不解析 JWT，ActionPermissionFilter 拿不到用户，
+//过滤器里的演示校验会被整段跳过；本中间件按 HTTP 方法与显式路径清单判定，对所有端点（含匿名端点）生效。
+app.UseMiddleware<DemoModeMiddleware>();
 //把 Jwt 校验后创建的 ClaimsPrincipal 挂到 HttpContext.Use
 app.UseMiddleware<JwtAuthMiddleware>();
 //租户套餐功能开关拦截

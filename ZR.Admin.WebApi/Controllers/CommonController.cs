@@ -81,6 +81,7 @@ namespace ZR.Admin.WebApi.Controllers
             return SUCCESS(new { region, ipInfo });
         }
 
+#if DEBUG
         /// <summary>
         /// 企业消息测试
         /// </summary>
@@ -89,12 +90,16 @@ namespace ZR.Admin.WebApi.Controllers
         /// <returns></returns>
         [Route("/sendMsg")]
         [HttpGet]
+        // 用 GET 但会真的发出企业消息：仅管理员可用，演示模式下另由 DemoModeMiddleware 兜底拦截
+        [ActionPermissionFilter(Permission = "*:*:*")]
         [Log(Title = "企业消息测试")]
         public IActionResult SendMsg(string msg, string toUser = "")
         {
             WxNoticeHelper.SendMsg("消息测试", msg, toUser, WxNoticeHelper.MsgType.markdown);
             return SUCCESS(msg);
         }
+
+#endif
 
         #region 上传
 
@@ -141,7 +146,7 @@ namespace ZR.Admin.WebApi.Controllers
                     {
                         uploadDto.FileDir = OptionsSetting.Upload.LocalSavePath;
                     }
-                    var isDocker = Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") ?.Equals("true", StringComparison.OrdinalIgnoreCase) == true;
+                    var isDocker = Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER")?.Equals("true", StringComparison.OrdinalIgnoreCase) == true;
                     if (uploadDto.FileDir.IsEmpty() && isDocker)
                     {
                         uploadDto.FileDir = "uploads";
@@ -270,14 +275,15 @@ namespace ZR.Admin.WebApi.Controllers
             return DownFile(fullPath, fileName);
         }
 
-        #if DEBUG
+#if DEBUG
         /// <summary>
         /// 初始化种子数据（仅 Debug 编译可见，Release 完全不注册）
         /// </summary>
         /// <param name="clean">是否清空数据</param>
         [HttpGet]
-        [AllowAnonymous]
-        [ActionPermissionFilter(Permission = "common")]
+        // 会清库/重建种子数据，绝不能匿名：此前 AllowAnonymous 使过滤器在未登录时整段跳过，
+        // 等于 Debug 部署到可访问环境后，任何人都能 GET 一下清库。
+        [ActionPermissionFilter(Permission = "*:*:*")]
         [Log(BusinessType = BusinessType.INSERT, Title = "初始化数据")]
         public IActionResult InitSeedData(bool clean = false)
         {
@@ -300,8 +306,7 @@ namespace ZR.Admin.WebApi.Controllers
         /// 更新种子数据（仅 Debug 编译可见，Release 完全不注册）
         /// </summary>
         [HttpGet]
-        [AllowAnonymous]
-        [ActionPermissionFilter(Permission = "common")]
+        [ActionPermissionFilter(Permission = "*:*:*")]
         [Log(BusinessType = BusinessType.INSERT, Title = "初始化数据")]
         public IActionResult UpdateSeedData()
         {

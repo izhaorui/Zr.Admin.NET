@@ -62,6 +62,8 @@ namespace ZR.Admin.WebApi.Controllers
         /// 已登录用户换取一次性授权码（60 秒有效）
         /// </summary>
         [HttpPost("code")]
+        // 此前未标注过滤器：任意登录用户即可为外部应用换一次性授权码。身份取自 token，补上登录级权限校验。
+        [ActionPermissionFilter(Permission = "common")]
         public IActionResult IssueCode([FromBody] SsoCodeRequestDto parm)
         {
             return SUCCESS(ssoService.IssueCode(HttpContext.GetUId(), parm));

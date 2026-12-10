@@ -183,6 +183,8 @@ namespace ZR.Admin.WebApi.Controllers.System
         /// 绑定第三方账号（已登录）。绑定成功只建立关系，不重签 token。
         /// </summary>
         [HttpPost("oauth/bind")]
+        // 此前未标注过滤器：任意登录用户可调用，演示模式也拦不住（演示拦截已统一到 DemoModeMiddleware）
+        [ActionPermissionFilter(Permission = "common")]
         [Log(Title = "绑定第三方账号", IsSaveRequestData = false)]
         public async Task<IActionResult> Bind([FromBody] ThirdBindDto dto)
         {
@@ -201,6 +203,7 @@ namespace ZR.Admin.WebApi.Controllers.System
         /// 解绑第三方账号（已登录）
         /// </summary>
         [HttpPost("oauth/unbind")]
+        [ActionPermissionFilter(Permission = "common")]
         [Log(Title = "解绑第三方账号")]
         public IActionResult Unbind([FromQuery] string authSource)
         {
@@ -215,6 +218,7 @@ namespace ZR.Admin.WebApi.Controllers.System
         /// 当前用户已绑定的第三方账号
         /// </summary>
         [HttpGet("oauth/binds")]
+        [ActionPermissionFilter(Permission = "common")]
         public IActionResult MyBinds()
         {
             return SUCCESS(thirdAccountService.GetUserBinds(HttpContext.GetUId()));

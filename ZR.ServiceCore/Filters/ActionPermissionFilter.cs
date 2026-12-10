@@ -93,24 +93,12 @@ namespace ZR.ServiceCore.Middleware
                 {
                     hasPermi = info.RoleKeys.Contains(RolePermi);
                 }
-                bool isDemoMode = AppSettings.GetAppConfig("DemoMode", false);
                 bool isGet = HttpMethods.IsGet(context.HttpContext.Request.Method);
                 var url = context.HttpContext.Request.Path;
-                //演示公开环境屏蔽权限：针对写操作动词；"common" 是"登录即放行"标记（见下方放行逻辑），
-                //不再列入 denyPerms，避免误伤 common 只读接口（如流程详情/列表/抄送）。common 的写操作
-                //（POST/PUT/DELETE）仍按 HttpMethod 在下方兜底屏蔽。
-                string[] denyPerms = ["update", "add", "remove", "add", "edit", "delete", "import", "run", "start", "stop", "clear", "send", "export", "upload", "gencode", "reset", "forceLogout", "batchLogout"];
-                if (isDemoMode)
-                {
-                    var requiredPerms = Permission.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                    //common 标记：GET（只读查询，登录即可访问）在演示模式放行；写动词仍屏蔽，保护演示数据
-                    var isCommonRead = Permission.Equals("common", StringComparison.OrdinalIgnoreCase) && isGet;
-                    if (!isCommonRead && requiredPerms.Any(p => denyPerms.Any(d => p.Contains(d, StringComparison.OrdinalIgnoreCase))))
-                    {
-                        // 非 GET 写操作被演示模式拦截时，前端仅提示不跳转 403 页
-                        context.Result = new JsonResult(new { code = (int)ResultCode.FORBIDDEN, msg = "演示模式 , 不允许操作", jumpStatus = !isGet });
-                    }
-                }
+                // 演示模式的只读拦截已统一到 DemoModeMiddleware：
+                // 本过滤器只在 [ActionPermissionFilter] 且已登录时执行，匿名端点（AllowAnonymous 不解析 JWT）
+                // 和未标注过滤器的写接口都覆盖不到；靠权限串里是否含 add/edit/remove 判断写操作也可被改名绕过。
+                // 这里只保留功能权限校验，不再承担演示模式职责。
                 if (!hasPermi && !Permission.Equals("common"))
                 {
                     logger.Info($"用户{info.UserName}没有权限访问{url}，当前权限[{Permission}]");

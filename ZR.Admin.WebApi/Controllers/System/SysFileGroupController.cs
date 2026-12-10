@@ -27,7 +27,7 @@ namespace ZR.Admin.WebApi.Controllers.System
         /// <param name="parm"></param>
         /// <returns></returns>
         [HttpGet("list")]
-        [ActionPermissionFilter(Permission = "filegroup:list")]
+        [ActionPermissionFilter(Permission = "common")]
         public IActionResult QuerySysFileGroup([FromQuery] SysFileGroupQueryDto parm)
         {
             var response = _SysFileGroupService.GetList(parm);
@@ -40,7 +40,7 @@ namespace ZR.Admin.WebApi.Controllers.System
         /// <param name="parm"></param>
         /// <returns></returns>
         [HttpGet("treeList")]
-        //[ActionPermissionFilter(Permission = "filegroup:list")]
+        [ActionPermissionFilter(Permission = "common")]
         public IActionResult QueryTreeSysFileGroup([FromQuery] SysFileGroupQueryDto parm)
         {
             var response = _SysFileGroupService.GetTreeList(parm);
@@ -52,7 +52,7 @@ namespace ZR.Admin.WebApi.Controllers.System
         /// </summary>
         /// <returns></returns>
         [HttpPost]
-        //[ActionPermissionFilter(Permission = "filegroup:add")]
+        [ActionPermissionFilter(Permission = "filegroup:add")]
         [Log(Title = "文件分组", BusinessType = BusinessType.INSERT)]
         public IActionResult AddSysFileGroup([FromBody] SysFileGroupDto parm)
         {
