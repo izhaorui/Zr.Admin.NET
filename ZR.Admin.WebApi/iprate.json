@@ -6,7 +6,7 @@
     "RealIpHeader": "X-Real-IP",
     "ClientIdHeader": "X-ClientId",
     "HttpStatusCode": 429,
-    "EndpointWhitelist": [ "post:/system/dict/data/types", "*:/msghub/negotiate", "*:/LogOut", "*:/common/uploadfile", "*:/VerifyScan" ],
+    "EndpointWhitelist": [ "post:/system/dict/data/types", "*:/msghub/negotiate", "*:/LogOut", "*:/VerifyScan" ],
     "QuotaExceededResponse": {
       "Content": "{{\"code\":429,\"msg\":\"访问过于频繁，请稍后重试\"}}",
       "ContentType": "application/json",
@@ -25,6 +25,13 @@
         //时间段，格式：{数字}{单位}；可使用单位：s, m, h, d
         "Period": "60s",
         "Limit": 1
+      },
+      {
+        // 文件上传：单文件最大 15MB，接口签名是单 IFormFile，多文件需并发多次请求；
+        // 5s/3次 ≈ 36次/分钟，比通用 POST（5s/1次）宽松 3 倍，够批量而不放任
+        "Endpoint": "*:/common/uploadfile",
+        "Period": "5s",
+        "Limit": 3
       },
       {
         "Endpoint": "((post)|(put)):*",

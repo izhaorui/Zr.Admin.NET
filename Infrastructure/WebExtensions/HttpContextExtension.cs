@@ -25,28 +25,37 @@ namespace Infrastructure.Extensions
         public const string CurrentUserCacheKey = "__CurrentUser";
 
         /// <summary>
-        /// 获取客户端IP
+        /// 获取客户端IP（信任 ASP.NET Core 的 UseForwardedHeaders 中间件处理结果）
+        ///
+        /// 为何不直接读 X-Forwarded-For 请求头：
+        /// 攻击者可在请求中任意指定该头，完全绕过 UseForwardedHeaders 的 KnownProxies / KnownNetworks 信任链。
+        /// 后果：限流按伪造 IP 分桶 → 短信/登录限流失效；登录日志/操作日志/审计记录的 IP 不可信。
+        ///
+        /// Connection.RemoteIpAddress 已由 UseForwardedHeaders 按信任链处理：
+        /// - 来自受信任反向代理时：已从 X-Forwarded-For 提取真实客户端 IP
+        /// - 直连时：为 TCP 实际对端 IP
         /// </summary>
         /// <param name="context"></param>
         /// <returns></returns>
         public static string GetClientUserIp(this HttpContext context)
         {
             if (context == null) return "";
-            var result = context.Request.Headers["X-Forwarded-For"].FirstOrDefault();
-            if (string.IsNullOrEmpty(result))
-            {
-                result = context.Connection.RemoteIpAddress?.ToString();
-            }
-            if (string.IsNullOrEmpty(result))
+
+            var remoteIp = context.Connection.RemoteIpAddress;
+            if (remoteIp == null)
                 throw new Exception("获取IP失败");
 
-            if (result.Contains("::1"))
-                result = "127.0.0.1";
+            // IPv6 回环 → IPv4 回环
+            if (System.Net.IPAddress.IsLoopback(remoteIp))
+                return "127.0.0.1";
 
-            result = result.Replace("::ffff:", "");
-            result = result.Split(':')?.FirstOrDefault() ?? "127.0.0.1";
-            result = IsIP(result) ? result : "127.0.0.1";
-            return result;
+            // IPv4 映射到 IPv6（::ffff:x.x.x.x）→ 纯 IPv4
+            if (remoteIp.IsIPv4MappedToIPv6)
+                remoteIp = remoteIp.MapToIPv4();
+
+            // 复用本类中的 IsIP 正则校验（仅匹配 IPv4 格式），非 IPv4 退化为 127.0.0.1
+            var result = remoteIp.ToString();
+            return IsIP(result) ? result : "127.0.0.1";
         }
 
         /// <summary>
