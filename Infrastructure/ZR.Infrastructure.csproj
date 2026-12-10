@@ -15,6 +15,7 @@
 		<PackageReference Include="UAParser" Version="3.1.47" />
 		<PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.13" Condition="'$(TargetFramework)' == 'net10.0'" />
 		<PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="8.0.33" Condition="'$(TargetFramework)' == 'net8.0'" />
+		<PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" Condition="'$(TargetFramework)' == 'net10.0'" />
 		<PackageReference Include="JinianNet.JNTemplate" Version="2.4.4" />
 		<PackageReference Include="MiniExcel" Version="1.44.1" />
 		<PackageReference Include="CSRedisCore" Version="3.8.807" />
