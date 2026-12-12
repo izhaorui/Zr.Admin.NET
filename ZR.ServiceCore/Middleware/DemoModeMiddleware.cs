@@ -28,13 +28,15 @@ namespace ZR.ServiceCore.Middleware
         private readonly RequestDelegate _next;
 
         /// <summary>
-        /// 演示环境也必须能登录，否则演示站不可用。这些接口只操作会话与登录审计，不修改业务数据。
+        /// 演示环境也必须能登录，否则演示站不可用。这些接口只操作会话与登录审计/实时连接/只读查询，不修改业务数据。
         /// "/login" 覆盖账号密码登录及 login/2fa/* 各分支。
+        /// "/msgHub" 覆盖 SignalR 的 negotiate(POST) 与长轮询；Hub 目前只做在线转发，离线消息尚未持久化，不写库。
         /// </summary>
         private static readonly string[] DefaultAllowedWritePaths =
         [
             "/login",
             "/logout",
+            "/msgHub",
             "/phoneLogin",
             "/checkMobile",     // 发送短信验证码：只写短信日志，不改业务数据
             "/verifyScan",      // 扫码状态轮询：只读缓存
@@ -42,6 +44,9 @@ namespace ZR.ServiceCore.Middleware
             "/oauth/login",
             "/oauth/state",
             "/sso/token",
+            // 字典批量读取：把字典类型集合放进 body 才用 POST（放 URL 会超长），服务端只查不写
+            "/system/dict/data/types",
+            "/system/dict/data/dicts",
         ];
 
         /// <summary>
@@ -53,15 +58,12 @@ namespace ZR.ServiceCore.Middleware
             "/monitor",             // 缓存键值、服务器信息、登录/操作/任务日志、在线用户
             "/system/SmscodeLog",   // 短信验证码日志（手机号）
             "/system/user/list",    // 用户列表（手机号、邮箱）
-            "/system/user/export",  // 用户导出
-            // 只挡配置管理列表/导出，保留 common 的 /system/config/configKey/{key}（前端启动时要读主题、开关等公共参数）
-            "/system/config/list",
-            "/system/config/export",
             "/system/dbSync",       // 库结构差异
-            "/system/sso",          // SSO 应用密钥
-            "/system/tenant",       // 租户、套餐、支付
             "/system/Tasks",        // 任务配置（SQL 文本、API 地址）及 start/stop/run
-            "/tool/gen",            // 代码生成：暴露库表结构
+            "/tool/file",           // 文件管理
+            // 代码生成：getDbList 会枚举 CodeGenDbConfig 所连实例上的全部库（Stage 指向内网库），
+            // getTableList/column/{tableId} 继续暴露表与字段结构，synchDb 还是 GET 伪装的写接口。
+            "/tool/gen"
         ];
 
         /// <summary>
