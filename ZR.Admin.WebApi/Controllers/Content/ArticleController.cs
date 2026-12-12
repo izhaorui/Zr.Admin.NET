@@ -25,7 +25,6 @@ namespace ZR.Admin.WebApi.Controllers.Content
         {
             _ArticleService = ArticleService;
             _ArticleCategoryService = articleCategoryService;
-            _ArticleService = ArticleService;
         }
 
         /// <summary>
@@ -181,7 +180,8 @@ namespace ZR.Admin.WebApi.Controllers.Content
         public IActionResult Export([FromQuery] ArticleQueryDto parm)
         {
             parm.PageNum = 1;
-            parm.PageSize = 100000;
+            // 导出上限与 ArticleService.MaxExportRows 保持一致，避免整表拉取（含正文）导致 OOM
+            parm.PageSize = 20000;
             var list = _ArticleService.ExportList(parm);
             if (list == null || list.Count <= 0)
             {

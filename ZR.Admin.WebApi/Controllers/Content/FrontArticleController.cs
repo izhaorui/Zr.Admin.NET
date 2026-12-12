@@ -46,7 +46,6 @@ namespace ZR.Admin.WebApi.Controllers
         {
             _ArticleService = ArticleService;
             _ArticleCategoryService = articleCategoryService;
-            _ArticleService = ArticleService;
             _ArticlePraiseService = articlePraiseService;
             _SysUserService = sysUserService;
             _ArticleTopicService = articleTopicService;
@@ -61,7 +60,10 @@ namespace ZR.Admin.WebApi.Controllers
         [HttpGet("mylist")]
         public IActionResult QueryMyList([FromQuery] ArticleQueryDto parm)
         {
-            parm.UserId = HttpContext.GetUId();
+            var userId = HttpContext.GetUId();
+            // 未登录时不能落到 UserId=0，否则会查出历史匿名内容
+            if (userId <= 0) { return ToResponse(ResultCode.DENY); }
+            parm.UserId = userId;
             parm.ArticleType = (int)ArticleTypeEnum.Article;
             var response = _ArticleService.GetMyList(parm);
 
@@ -97,18 +99,19 @@ namespace ZR.Admin.WebApi.Controllers
         /// 点赞
         /// </summary>
         /// <param name="id"></param>
-        /// <param name="authorId"></param>
         /// <returns></returns>
         [HttpPost("praise/{id}")]
         [ActionPermissionFilter(Permission = "common")]
-        public IActionResult Praise(int id = 0, long authorId = 0)
+        public IActionResult Praise(int id = 0)
         {
+            if (id <= 0) { return ToResponse(ResultCode.PARAM_ERROR, "缺少内容Id"); }
+
             ArticlePraise addModel = new()
             {
                 UserId = HttpContext.GetUId(),
                 UserIP = HttpContext.GetClientUserIp(),
                 ArticleId = id,
-                ToUserId = authorId
+                // 收件人由 Service 按内容作者赋值：不接受前端传入，否则可指定任意用户收消息
             };
             addModel.Location = HttpContextExtension.GetIpInfo(addModel.UserIP);
 
@@ -197,13 +200,14 @@ namespace ZR.Admin.WebApi.Controllers
         {
             long userId = HttpContext.GetUId();
             var model = _ArticleService.GetArticle(id, userId);
+            // 作者账号可能已注销/被删除，GetById 返回 null，直接取属性会 500
             var user = _SysUserService.GetById(model.UserId);
             ApiResult apiResult = ApiResult.Success(model);
             model.User = new ArticleUser()
             {
-                Avatar = user.Avatar,
-                NickName = user.NickName,
-                Sex = user.Sex,
+                Avatar = user?.Avatar ?? string.Empty,
+                NickName = user?.NickName ?? model.AuthorName,
+                Sex = user?.Sex ?? 2,
             };
 
             return ToResponse(apiResult);
@@ -232,10 +236,12 @@ namespace ZR.Admin.WebApi.Controllers
         [AllowAnonymous]
         public IActionResult GetArticleTopic(long TopicId)
         {
-            var response = _ArticleTopicService.GetInfo(TopicId);
+            if (TopicId <= 0) { return ToResponse(ResultCode.PARAM_ERROR, "缺少话题Id"); }
 
+            // 先自增再取数：原来先取后加，返回给前端的浏览量永远比实际少 1
             _ArticleTopicService.Update(w => w.TopicId == TopicId, it => new ArticleTopic() { ViewNum = it.ViewNum + 1 });
 
+            var response = _ArticleTopicService.GetInfo(TopicId);
             var info = response.Adapt<ArticleTopicDto>();
             return SUCCESS(info);
         }
@@ -367,7 +373,8 @@ namespace ZR.Admin.WebApi.Controllers
         [HttpGet("GetUserWidget")]
         public IActionResult GetUserWidget(int toUserid)
         {
-            var userId = HttpContext.GetUId();
+            if (toUserid <= 0) { return ToResponse(ResultCode.PARAM_ERROR, "缺少用户Id"); }
+
             var fansInfo = _FansInfoService.GetFirst(f => f.Userid == toUserid) ?? new Model.social.SocialFansInfo() { };
 
             return SUCCESS(new { fansInfo });

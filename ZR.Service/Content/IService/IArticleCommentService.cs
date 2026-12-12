@@ -8,10 +8,10 @@ namespace ZR.Service.Content.IService
     {
         PagedInfo<ArticleCommentDto> GetMessageList(MessageQueryDto dto);
         ArticleComment AddMessage(ArticleComment message);
-        int PraiseMessage(long mid);
+        int PraiseMessage(long mid, long userId);
         int DeleteMessage(long mid, long userId);
         PagedInfo<ArticleCommentDto> GetReplyComments(long mid, MessageQueryDto pager);
         PagedInfo<ArticleCommentDto> GetMyMessageList(MessageQueryDto dto);
-        long TopMessage(long commentId, long top);
+        long TopMessage(long commentId, long top, long userId);
     }
 }

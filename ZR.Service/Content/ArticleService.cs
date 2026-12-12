@@ -24,6 +24,9 @@ namespace ZR.Service.Content
         /// <summary>文章正文全文索引名，与 document/doc/文章正文全文检索改造.md 中的脚本保持一致</summary>
         private const string ArticleContentFtsIndex = "ft_article_content";
 
+        /// <summary>单次导出最大行数：导出不分页，无上限时筛选条件为空会整表拉取（含正文）导致 OOM/超时</summary>
+        private const int MaxExportRows = 20000;
+
         private readonly IArticleCategoryService _categoryService;
         private readonly IArticleTopicService _topicService;
         private readonly ISysUserMsgService _userMsgService;
@@ -66,8 +69,9 @@ namespace ZR.Service.Content
                 predicate = predicate.And(m => categoryIdList.Contains(m.CategoryId));
             }
 
+            // 后台管理列表不做缓存：原 WithCache(60*24) 是 24 小时（秒），
+            // 审核/编辑/删除后列表仍返回旧数据，只能等缓存过期，问题比省下的查询更严重。
             var response = Queryable()
-                .WithCache(60 * 24)
                 .IgnoreColumns(x => new { x.Content })
                 .Includes(x => x.CategoryNav) //填充子对象
                 .Where(predicate.ToExpression())
@@ -128,12 +132,7 @@ namespace ZR.Service.Content
 
             if (parm.UserId > 0)
             {
-                Context.ThenMapper(response.Result, item =>
-                {
-                    item.IsPraise = Context.Queryable<ArticlePraise>()
-                    .Where(f => f.UserId == parm.UserId && f.IsDelete == 0)
-                    .SetContext(scl => scl.ArticleId, () => item.Cid, item).Any() ? 1 : 0;
-                });
+                FillIsPraise(response.Result, parm.UserId.Value);
             }
 
             return response;
@@ -223,7 +222,9 @@ namespace ZR.Service.Content
             predicate = predicate.And(m => m.ArticleType == ArticleTypeEnum.Article);
             predicate = predicate.And(m => m.AuditStatus == AuditStatusEnum.Passed);
 
+            // 首页卡片只用到标题/封面/摘要/作者，不取正文与 IP，避免每次访问都拉 10 篇全文
             var response = Queryable()
+                .IgnoreColumns(x => new { x.Content, x.UserIP })
                 .Where(predicate.ToExpression())
                 .Includes(x => x.CategoryNav) //填充子对象
                 .Take(10)
@@ -276,12 +277,7 @@ namespace ZR.Service.Content
 
             if (parm.UserId > 0)
             {
-                Context.ThenMapper(response.Result, item =>
-                {
-                    item.IsPraise = Context.Queryable<ArticlePraise>()
-                    .Where(f => f.UserId == parm.UserId && f.IsDelete == 0)
-                    .SetContext(scl => scl.ArticleId, () => item.Cid, item).Any() ? 1 : 0;
-                });
+                FillIsPraise(response.Result, parm.UserId.Value);
             }
 
             return response;
@@ -330,15 +326,31 @@ namespace ZR.Service.Content
 
             if (parm.UserId > 0)
             {
-                Context.ThenMapper(response.Result, item =>
-                {
-                    item.IsPraise = Context.Queryable<ArticlePraise>()
-                    .Where(f => f.UserId == parm.UserId && f.IsDelete == 0)
-                    .SetContext(scl => scl.ArticleId, () => item.Cid, item).Any() ? 1 : 0;
-                });
+                FillIsPraise(response.Result, parm.UserId.Value);
             }
 
             return response;
+        }
+
+        /// <summary>
+        /// 批量填充「当前用户是否点过赞」。
+        /// 原实现对每条内容单独 Any()（一页 20 条 = 20 次 SQL），改为一条 IN 查询 + 内存映射。
+        /// </summary>
+        private void FillIsPraise(List<ArticleDto> list, long userId)
+        {
+            if (userId <= 0 || list == null || list.Count == 0) return;
+
+            var cids = list.Select(x => x.Cid).Distinct().ToList();
+            var praisedIds = Context.Queryable<ArticlePraise>()
+                .Where(f => f.UserId == userId && f.IsDelete == 0 && cids.Contains(f.ArticleId))
+                .Select(f => f.ArticleId)
+                .ToList();
+
+            var praisedSet = new HashSet<long>(praisedIds);
+            foreach (var item in list)
+            {
+                item.IsPraise = praisedSet.Contains(item.Cid) ? 1 : 0;
+            }
         }
 
         /// <summary>
@@ -485,7 +497,8 @@ namespace ZR.Service.Content
         }
         public int CancelPraise(long cid)
         {
-            return Update(w => w.Cid == cid, it => new Article() { PraiseNum = it.PraiseNum - 1 });
+            // 加 PraiseNum > 0：并发/重复取消不能把点赞数扣成负数
+            return Update(w => w.Cid == cid && w.PraiseNum > 0, it => new Article() { PraiseNum = it.PraiseNum - 1 });
         }
 
         public Article PublishArticle(Article article)
@@ -555,7 +568,8 @@ namespace ZR.Service.Content
             }
 
             var webContext = App.HttpContext;
-            var CK = "ARTICLE_DETAILS_" + userId + HttpContextExtension.GetClientUserIp(webContext);
+            // key 必须带 cid：原来只按 用户+IP 去重，同一用户 10 分钟内看不同文章只算一次浏览
+            var CK = "ARTICLE_DETAILS_" + cid + "_" + userId + HttpContextExtension.GetClientUserIp(webContext);
             if (!CacheHelper.Exists(CK))
             {
                 UpdateArticleHit(cid);
@@ -588,33 +602,25 @@ namespace ZR.Service.Content
         /// <returns></returns>
         public int Passed(long[] idsArr)
         {
-            int result = 0;
-            List<Article> monents = [];
-            foreach (var item in idsArr)
-            {
-                var model = GetFirst(x => x.Cid == item && x.AuditStatus == 0);
-                if (model == null) continue;
+            if (idsArr == null || idsArr.Length <= 0) return 0;
 
-                //model.Auditor = HttpContext.GetName();
-                model.AuditStatus = AuditStatusEnum.Passed;
-                var response = Update(w => w.Cid == model.Cid, it => new Article()
-                {
-                    AuditStatus = model.AuditStatus,
-                    //Auditor = model.Auditor,
-                });
-                result += response;
-                monents.Add(model);
-            }
-            var data = from a in monents
-                       group a by new { a.UserId } into grp
-                       select new
-                       {
-                           userid = grp.Key.UserId,
-                           num = grp.Count()
-                       };
-            foreach (var item in data)
+            // 批量审核：原来逐条 GetFirst + Update（100 条 = 200 次往返，且无事务、可能部分成功），
+            // 改为先取待审明细，再用一条 IN 更新，最后按作者汇总发消息。
+            var ids = idsArr.Distinct().ToList();
+            var pendingList = Queryable()
+                .Where(x => ids.Contains(x.Cid) && x.AuditStatus == AuditStatusEnum.Review)
+                .Select(x => new { x.Cid, x.UserId })
+                .ToList();
+            if (pendingList.Count <= 0) return 0;
+
+            var pendingIds = pendingList.Select(x => x.Cid).ToList();
+            var result = Update(w => pendingIds.Contains(w.Cid) && w.AuditStatus == AuditStatusEnum.Review,
+                it => new Article() { AuditStatus = AuditStatusEnum.Passed });
+
+            foreach (var item in pendingList.GroupBy(x => x.UserId))
             {
-                _userMsgService.AddSysUserMsg(item.userid, "您发布的内容已通过审核", UserMsgType.SYSTEM);
+                if (item.Key <= 0) continue;
+                _userMsgService.AddSysUserMsg(item.Key, "您发布的内容已通过审核", UserMsgType.SYSTEM);
             }
 
             return result;
@@ -628,39 +634,29 @@ namespace ZR.Service.Content
         /// <returns></returns>
         public int Reject(string reason, long[] idsArr)
         {
-            int result = 0;
-            List<Article> monents = new();
-            foreach (var item in idsArr)
-            {
-                var model = GetFirst(x => x.Cid == item && x.AuditStatus == 0);
-                if (model == null) continue;
+            if (idsArr == null || idsArr.Length <= 0) return 0;
 
-                //model.Auditor = HttpContext.GetName();
-                model.AuditStatus = AuditStatusEnum.Reject;
-                var response = Update(w => w.Cid == model.Cid, it => new Article()
-                {
-                    AuditStatus = model.AuditStatus,
-                    //Auditor = model.Auditor,
-                });
-                result += response;
-                monents.Add(model);
-            }
-            var data = from a in monents
-                       group a by new { a.UserId } into grp
-                       select new
-                       {
-                           userid = grp.Key.UserId,
-                           num = grp.Count()
-                       };
-            foreach (var item in data)
+            // 与 Passed 同口径：待审明细一次查、一条 IN 更新、按作者汇总通知
+            var ids = idsArr.Distinct().ToList();
+            var pendingList = Queryable()
+                .Where(x => ids.Contains(x.Cid) && x.AuditStatus == AuditStatusEnum.Review)
+                .Select(x => new { x.Cid, x.UserId })
+                .ToList();
+            if (pendingList.Count <= 0) return 0;
+
+            var pendingIds = pendingList.Select(x => x.Cid).ToList();
+            var result = Update(w => pendingIds.Contains(w.Cid) && w.AuditStatus == AuditStatusEnum.Review,
+                it => new Article() { AuditStatus = AuditStatusEnum.Reject });
+
+            string content = "您发布的内容未通过审核。";
+            if (!string.IsNullOrEmpty(reason))
             {
-                //Console.WriteLine(item.useridx +"," + item.num);
-                string content = $"您发布的内容未通过审核。";
-                if (!string.IsNullOrEmpty(reason))
-                {
-                    content += $"原因：{reason}";
-                }
-                _userMsgService.AddSysUserMsg(item.userid, content, UserMsgType.SYSTEM);
+                content += $"原因：{reason}";
+            }
+            foreach (var item in pendingList.GroupBy(x => x.UserId))
+            {
+                if (item.Key <= 0) continue;
+                _userMsgService.AddSysUserMsg(item.Key, content, UserMsgType.SYSTEM);
             }
 
             return result;
@@ -694,28 +690,31 @@ namespace ZR.Service.Content
                 predicate = predicate.And(m => categoryIdList.Contains(m.CategoryId));
             }
 
-            var list = Queryable()
-                .Includes(x => x.CategoryNav)
-                .Where(predicate.ToExpression())
-                .OrderByDescending(m => m.Cid)
-                .ToList();
+            // 导出不分页，必须限行：原实现完全忽略 PageSize，对整表 ToList（含正文），数据量大必 OOM。
+            // 分类名用 LeftJoin 在 SQL 里取，避免 Includes 再挂一层对象图。
+            var take = parm.PageSize > 0 ? Math.Min(parm.PageSize, MaxExportRows) : MaxExportRows;
 
-            return list.Select(x => new ArticleExportDto
-            {
-                Cid = x.Cid,
-                Title = x.Title,
-                Content = x.Content,
-                AuthorName = x.AuthorName,
-                Status = x.Status,
-                CategoryId = x.CategoryId,
-                CategoryName = x.CategoryNav?.Name,
-                Tags = x.Tags,
-                IsPublic = x.IsPublic,
-                IsTop = x.IsTop,
-                ArticleType = x.ArticleType,
-                AuditStatus = x.AuditStatus,
-                CreateTime = x.CreateTime
-            }).ToList();
+            return Queryable()
+                .LeftJoin<ArticleCategory>((a, c) => a.CategoryId == c.CategoryId).Filter(null, true)
+                .Where(predicate.ToExpression())
+                .OrderByDescending(a => a.Cid)
+                .Select((a, c) => new ArticleExportDto
+                {
+                    Cid = a.Cid,
+                    Title = a.Title,
+                    Content = a.Content,
+                    AuthorName = a.AuthorName,
+                    Status = a.Status,
+                    CategoryId = a.CategoryId,
+                    CategoryName = c.Name,
+                    Tags = a.Tags,
+                    IsPublic = a.IsPublic,
+                    IsTop = a.IsTop,
+                    ArticleType = a.ArticleType,
+                    AuditStatus = a.AuditStatus,
+                    CreateTime = a.CreateTime
+                })
+                .ToPageList(1, take);
         }
 
         /// <summary>
@@ -847,6 +846,26 @@ namespace ZR.Service.Content
                 .First();
 
             return stats ?? new MyArticleStatsDto();
+        }
+
+        /// <summary>
+        /// 我的动态统计（前端"动态"页头部）：动态条数 + 动态累计收到的评论数。
+        /// 一次聚合查询完成，不在 Controller 里直接查库。
+        /// </summary>
+        public MyMomentStatsDto GetMyMomentStats(long userId)
+        {
+            if (userId <= 0) throw new CustomException(ResultCode.PARAM_ERROR, "用户信息无效");
+
+            var stats = Queryable()
+                .Where(x => x.UserId == userId && x.ArticleType == ArticleTypeEnum.Monent)
+                .Select(x => new MyMomentStatsDto
+                {
+                    MonentNum = SqlFunc.AggregateCount(x.Cid),
+                    CommentNum = SqlFunc.IsNull(SqlFunc.AggregateSum(x.CommentNum), 0),
+                })
+                .First();
+
+            return stats ?? new MyMomentStatsDto();
         }
 
         /// <summary>

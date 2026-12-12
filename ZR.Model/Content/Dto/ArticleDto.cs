@@ -252,6 +252,17 @@ namespace ZR.Model.Content.Dto
     }
 
     /// <summary>
+    /// 我的动态统计（前端"动态"页头部）
+    /// </summary>
+    public class MyMomentStatsDto
+    {
+        /// <summary>动态条数</summary>
+        public int MonentNum { get; set; }
+        /// <summary>动态累计收到的评论数</summary>
+        public int CommentNum { get; set; }
+    }
+
+    /// <summary>
     /// 单篇内容统计（只读，不会自增浏览量）
     /// </summary>
     public class ArticleStatsDto

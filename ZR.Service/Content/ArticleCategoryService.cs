@@ -25,9 +25,10 @@ namespace ZR.Service.Content
             predicate.AndIF(parm.CategoryType != null, m => m.CategoryType == parm.CategoryType);
             predicate.AndIF(parm.ParentId != null, m => m.ParentId == parm.ParentId);
 
+            // 去掉 5 分钟缓存：新增/修改/排序后没有任何失效点，后台改完要等缓存过期前台才变；
+            // 分类表数据量很小，缓存收益远小于一致性损失。
             var response = Queryable()
                 .Where(predicate.ToExpression())
-                .WithCache(60 * 5)
                 .ToPage<ArticleCategory, ArticleCategoryDto>(parm);
 
             return response;
@@ -83,7 +84,8 @@ namespace ZR.Service.Content
         /// <returns></returns>
         public int ReduceJoinNum(int categoryId)
         {
-            return Update(w => w.CategoryId == categoryId, w => new ArticleCategory() { JoinNum = w.JoinNum - 1 });
+            // 加 JoinNum > 0：兜底防止并发/重复退出把人数扣成负数
+            return Update(w => w.CategoryId == categoryId && w.JoinNum > 0, w => new ArticleCategory() { JoinNum = w.JoinNum - 1 });
         }
     }
 }

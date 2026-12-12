@@ -45,6 +45,11 @@ namespace ZR.Service.Content.IService
         MyArticleStatsDto GetMyStats(long userId);
 
         /// <summary>
+        /// 我的动态统计（动态条数 + 动态累计评论数）
+        /// </summary>
+        MyMomentStatsDto GetMyMomentStats(long userId);
+
+        /// <summary>
         /// 单篇内容统计（公开内容任何人可看，非公开内容仅作者本人可看）
         /// </summary>
         ArticleStatsDto GetArticleStats(long cid, long userId);

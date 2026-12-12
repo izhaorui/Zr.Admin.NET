@@ -13,6 +13,10 @@
         public long TargetId { get; set; }
         public DateTime? BeginAddTime { get; set; }
         public DateTime? EndAddTime { get; set; }
+        /// <summary>
+        /// 当前登录用户（仅用于服务端可见性校验，不参与列表过滤）
+        /// </summary>
+        public long CurrentUserId { get; set; }
     }
 
     public class ArticleCommentDto
@@ -38,8 +42,10 @@
         public DateTime AddTime { get; set; }
         /// <summary>
         /// 回复用户id
+        /// 与 SysUser.UserId / ArticleComment.ReplyUserId 保持一致用 long，
+        /// 原 int 会在用户 Id 超出 int 范围时截断，导致「回复谁」的昵称匹配不到
         /// </summary>
-        public int ReplyUserId { get; set; }
+        public long ReplyUserId { get; set; }
         public string ReplyNickName { get; set; }
         /// <summary>
         /// 回复留言id
@@ -100,13 +106,18 @@
         {
             get
             {
-                var temp_location = Location.Split("-")?[0];
-
-                if (temp_location == "0")
+                // Location 可能为空（历史数据、旧 IP 解析失败），直接 Split 会空引用
+                if (string.IsNullOrEmpty(Location))
                 {
                     return "IP未知";
                 }
-                return temp_location?.Replace("省", "");
+                var temp_location = Location.Split("-")?[0];
+
+                if (string.IsNullOrEmpty(temp_location) || temp_location == "0")
+                {
+                    return "IP未知";
+                }
+                return temp_location.Replace("省", "");
             }
         }
         /// <summary>

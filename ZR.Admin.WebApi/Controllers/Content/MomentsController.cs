@@ -32,7 +32,10 @@ namespace ZR.Admin.WebApi.Controllers
         [HttpGet("mylist")]
         public IActionResult QueryMyList([FromQuery] ArticleQueryDto parm)
         {
-            parm.UserId = HttpContext.GetUId();
+            var userId = HttpContext.GetUId();
+            // 未登录时不能落到 UserId=0，否则会查出历史匿名动态
+            if (userId <= 0) { return ToResponse(ResultCode.DENY); }
+            parm.UserId = userId;
             parm.ArticleType = (int)ArticleTypeEnum.Monent;
             var response = _ArticleService.GetMyList(parm);
 
@@ -78,11 +81,10 @@ namespace ZR.Admin.WebApi.Controllers
         public IActionResult GetInfo()
         {
             var userId = HttpContext.GetUId();
+            if (userId <= 0) { return ToResponse(ResultCode.DENY); }
 
-            var monentNum = _ArticleService.Queryable()
-                .Count(f => f.UserId == userId && f.ArticleType == ArticleTypeEnum.Monent);
-
-            return SUCCESS(new { monentNum, commentNum = 0 });
+            // 统计下沉到 Service 并返回真实评论数（原来 commentNum 写死 0，且在 Controller 里直接查库）
+            return SUCCESS(_ArticleService.GetMyMomentStats(userId));
         }
     }
 }

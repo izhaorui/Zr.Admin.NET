@@ -68,7 +68,7 @@ namespace ZR.Admin.WebApi.Controllers
         /// </summary>
         /// <param name="categoryType"></param>
         /// <returns></returns>
-        [HttpGet("type{categoryType}")]
+        [HttpGet("type/{categoryType}")]
         //[ActionPermissionFilter(Permission = "articlecategory:query")]
         public IActionResult GetArticleCategoryByType(int categoryType)
         {
