@@ -22,63 +22,37 @@ namespace ZR.Admin.WebApi.Controllers
         private readonly ISysTenantService _sysTenantService;
         private readonly ISysAiService _sysAiService;
         private readonly ISysTasksLogService _tasksLogService;
+        private readonly ITaskAccessChecker _accessChecker;
 
         public TasksController(
             ISysTasksQzService sysTasksQzService,
             ITaskSchedulerServer taskScheduler,
             ISysTenantService sysTenantService,
             ISysAiService sysAiService,
-            ISysTasksLogService tasksLogService)
+            ISysTasksLogService tasksLogService,
+            ITaskAccessChecker taskAccessChecker)
         {
             _tasksQzService = sysTasksQzService;
             _schedulerServer = taskScheduler;
             _sysTenantService = sysTenantService;
             _sysAiService = sysAiService;
             _tasksLogService = tasksLogService;
+            _accessChecker = taskAccessChecker;
         }
 
         /// <summary>
         /// 当前登录者是否可访问该任务（管理员放行；否则按租户精确匹配 / 通配 * / 逗号列表判断）。
-        /// 属于 Web 层鉴权（依赖 HttpContext），因此保留在 Controller，不下沉到服务层。
+        /// 规则已下沉到 <see cref="ITaskAccessChecker"/>，与 AI 工具等非 Controller 入口共用，
+        /// 避免各入口各写一份导致租户隔离口径漂移。
         /// </summary>
         private bool CanAccess(SysTasks task)
         {
-            if (HttpContext.IsAdmin())
-            {
-                return true;
-            }
-
-            var currentTenantId = App.GetCurrentTenantId();
-
-            if (string.Equals(task.TenantId, currentTenantId, StringComparison.OrdinalIgnoreCase)
-                || task.TenantId == "*")
-            {
-                return true;
-            }
-
-            if (task.TenantId != null)
-            {
-                var parts = task.TenantId.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-                if (parts.Contains(currentTenantId, StringComparer.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return _accessChecker.CanAccess(task, TaskAccessIdentity.FromCurrentContext());
         }
 
         private void EnsureTaskAccess(SysTasks task)
         {
-            if (task == null)
-            {
-                throw new CustomException("任务不存在");
-            }
-
-            if (!CanAccess(task))
-            {
-                throw new CustomException("无权访问当前租户任务");
-            }
+            _accessChecker.EnsureAccess(task, TaskAccessIdentity.FromCurrentContext());
         }
 
         private SysTasks GetTaskById(string id)

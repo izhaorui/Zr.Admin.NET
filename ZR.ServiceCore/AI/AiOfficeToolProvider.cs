@@ -119,26 +119,7 @@ namespace ZR.ServiceCore.AI
         /// 让模型据此重新生成参数，而不是任由 JObject.Parse 抛异常后被兜成笼统的"该操作执行失败"。
         /// </summary>
         private static bool TryParseArgs(string argsJson, out JObject args, out AiToolExecResult error)
-        {
-            if (string.IsNullOrWhiteSpace(argsJson))
-            {
-                args = new JObject();
-                error = null;
-                return true;
-            }
-            try
-            {
-                args = JObject.Parse(argsJson);
-                error = null;
-                return true;
-            }
-            catch (Exception ex)
-            {
-                args = null;
-                error = AiToolExecResult.Error($"工具参数不是合法 JSON：{ex.Message}");
-                return false;
-            }
-        }
+            => AiToolArgs.TryParse(argsJson, out args, out error);
 
         /// <summary>查询本人日程</summary>
         private async Task<AiToolExecResult> QueryMySchedulesAsync(JObject args, long userId)
