@@ -99,9 +99,13 @@ namespace ZR.ServiceCore.AI
             switch (toolName)
             {
                 case ToolQueryMySchedules:
-                    return await QueryMySchedulesAsync(ParseArgs(argsJson), userId);
+                    return TryParseArgs(argsJson, out var queryArgs, out var queryError)
+                        ? await QueryMySchedulesAsync(queryArgs, userId)
+                        : queryError;
                 case ToolParseSchedule:
-                    return await ParseScheduleAsync(ParseArgs(argsJson));
+                    return TryParseArgs(argsJson, out var parseArgs, out var parseArgError)
+                        ? await ParseScheduleAsync(parseArgs)
+                        : parseArgError;
                 case ToolGenerateWeeklyReport:
                     return await GenerateWeeklyReportAsync(userId);
                 default:
@@ -109,9 +113,32 @@ namespace ZR.ServiceCore.AI
             }
         }
 
-        /// <summary>解析工具参数：空/空白按空对象处理（与 SysAiChatService 原行为一致）。</summary>
-        private static JObject ParseArgs(string argsJson)
-            => string.IsNullOrWhiteSpace(argsJson) ? new JObject() : JObject.Parse(argsJson);
+        /// <summary>
+        /// 解析工具参数：空/空白按空对象处理（与原行为一致）；非法 JSON 返回明确的 Error（Ok=false）而不抛异常，
+        /// 由 SysAiChatService.AppendToolResult 统一追加"请按该工具 schema 修正参数后再次调用"的提示，
+        /// 让模型据此重新生成参数，而不是任由 JObject.Parse 抛异常后被兜成笼统的"该操作执行失败"。
+        /// </summary>
+        private static bool TryParseArgs(string argsJson, out JObject args, out AiToolExecResult error)
+        {
+            if (string.IsNullOrWhiteSpace(argsJson))
+            {
+                args = new JObject();
+                error = null;
+                return true;
+            }
+            try
+            {
+                args = JObject.Parse(argsJson);
+                error = null;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                args = null;
+                error = AiToolExecResult.Error($"工具参数不是合法 JSON：{ex.Message}");
+                return false;
+            }
+        }
 
         /// <summary>查询本人日程</summary>
         private async Task<AiToolExecResult> QueryMySchedulesAsync(JObject args, long userId)
