@@ -11,6 +11,11 @@
 bat/*.bat    text eol=crlf
 
 ###############################################################################
+# 部署脚本：必须在 Linux 上以 LF 执行，CRLF 会让 bash 报 $'\r': command not found
+###############################################################################
+deploy/*.sh  text eol=lf
+
+###############################################################################
 # Set default behavior for command prompt diff.
 #
 # This is need for earlier builds of msysgit that does not have it on by
