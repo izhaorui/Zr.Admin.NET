@@ -59,5 +59,20 @@
       // { "Id": "hr", "Name": "人事库", "Provider": "generic", "Endpoint": "https://kb-hr.example.com/api/search", "Description": "考勤、假期、员工手册" },
       // { "Id": "fin", "Name": "财务库", "Provider": "dify", "Endpoint": "https://api.dify.ai/v1", "DatasetId": "", "ApiKey": "", "IsDefault": true, "Permission": "ai:kb:fin" }
     ]
+  },
+
+  // MCP 客户端插件（可选）：把远端 MCP Server 的工具接入 AI 助手。Enable=false 时工具不下发、不发任何外部请求。
+  // 与 AiOptions 同一数据源策略，后台保存过则以库为准；字段说明见 ZR.AiMcp/AiMcpOptions.cs。
+  // 工具清单由远端 tools/list 自动同步（无需在此手抄工具名），模型侧工具名 = mcp_{Id}_{远端工具名}。
+  // 多个服务器必须用不同 Id（前缀不同才能避免撞名）；Permission 为空表示所有可用 AI 助手的用户都能调用，
+  // MCP 自身不做用户级隔离，连敏感服务的服务器务必填 Permission（如 "ai:mcp:fs"）。
+  // ApiKey 为系统级凭据，不要写进代码或提交到仓库；Headers 可补充 X-API-Key 等自定义头。
+  //   TimeoutSeconds=15  ToolCacheSeconds=300（工具清单缓存）  FailureRetrySeconds=60（失败退避）
+  "AiMcp": {
+    "Enable": false,
+    "Permission": "",
+    "Servers": [
+      // { "Id": "fs", "Name": "文件服务", "Endpoint": "https://mcp.example.com/mcp", "ApiKey": "", "Description": "查询共享文件、目录与文档内容", "Permission": "ai:mcp:fs" }
+    ]
   }
 }
