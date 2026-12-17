@@ -470,31 +470,15 @@ namespace ZR.Tasks.TaskScheduler
 
         private static void ExecuteSqlTask(SysTasks info, string tenantId)
         {
-            if (StoredProcedureTaskExecutor.IsProcedureCall(info.SqlText))
+            // 仅支持调用存储过程：裸 SQL 任务等价于把任意改库能力交给任务配置者，已移除。
+            if (!StoredProcedureTaskExecutor.IsProcedureCall(info.SqlText))
             {
-                var affectedRows = StoredProcedureTaskExecutor.Execute(info, tenantId);
-                logger.Info("任务【{TaskName}】存储过程执行完成，过程={ProcedureName}, 影响行数={AffectedRows}, tenant={TenantId}",
-                    info.Name, info.SqlText, affectedRows, tenantId);
-                return;
+                throw new CustomException($"任务{info.ID}执行失败，任务类型 3 仅支持调用存储过程（格式：schema.ProcedureName 参数），不再支持直接执行 SQL");
             }
 
-            if (info.SqlText.IsEmpty())
-            {
-                throw new CustomException($"任务{info.ID}执行失败，SQL语句为空");
-            }
-
-            if (!SqlTaskGuard.IsSafe(info.SqlText, out var unsafeReason))
-            {
-                throw new CustomException($"任务{info.ID} SQL 语句未通过安全校验：{unsafeReason}");
-            }
-
-            if (string.IsNullOrWhiteSpace(tenantId))
-            {
-                throw new CustomException($"任务{info.ID}执行失败，租户标识为空");
-            }
-
-            var result = DbScoped.SugarScope.GetConnectionScope(tenantId).Ado.ExecuteCommand(info.SqlText);
-            logger.Info("任务【{TaskName}】SQL执行结果={Result}, tenant={TenantId}", info.Name, result, tenantId);
+            var affectedRows = StoredProcedureTaskExecutor.Execute(info, tenantId);
+            logger.Info("任务【{TaskName}】存储过程执行完成，过程={ProcedureName}, 影响行数={AffectedRows}, tenant={TenantId}",
+                info.Name, info.SqlText, affectedRows, tenantId);
         }
 
         /// <summary>

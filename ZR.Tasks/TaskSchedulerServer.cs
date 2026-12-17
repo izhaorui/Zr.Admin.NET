@@ -134,14 +134,7 @@ namespace ZR.Tasks
                 }
                 if (tasksQz?.TaskType == 3)
                 {
-                    if (StoredProcedureTaskExecutor.IsProcedureCall(tasksQz.SqlText))
-                    {
-                        StoredProcedureTaskExecutor.ValidateConfiguration(tasksQz.SqlText, tasksQz.JobParams);
-                    }
-                    else if (!SqlTaskGuard.IsSafe(tasksQz.SqlText, out var unsafeReason))
-                    {
-                        throw new CustomException($"SQL 语句未通过安全校验：{unsafeReason}");
-                    }
+                    StoredProcedureTaskExecutor.ValidateConfiguration(tasksQz.SqlText, tasksQz.JobParams);
                 }
                 #region 设置开始时间和结束时间
 

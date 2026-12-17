@@ -15,8 +15,8 @@ namespace ZR.Tasks.TaskScheduler
     /// </summary>
     /// <remarks>
     /// 只允许调用业务存储过程。系统 schema（sys / INFORMATION_SCHEMA）与系统过程前缀（sp_ / xp_）一律拒绝：
-    /// sys.sp_executesql 这类过程会把任意语句当成参数执行，从而完整绕开 SqlTaskGuard 的关键字 / 多语句 /
-    /// 全表写校验（例如 sys.sp_executesql @stmt='CREATE TABLE ...'），等价于开放任意 SQL 执行。
+    /// sys.sp_executesql 这类过程会把任意语句当成参数执行（例如 sys.sp_executesql @stmt='CREATE TABLE ...'），
+    /// 等价于开放任意 SQL 执行，因此禁止调用。
     /// 该校验在保存（ValidateConfiguration）与运行时执行（Execute）走同一条路径，
     /// 因此修复前已入库的存量任务在启动/执行时同样会被拦下。
     /// </remarks>
@@ -82,7 +82,7 @@ namespace ZR.Tasks.TaskScheduler
 
         /// <summary>
         /// 拦截系统 schema 与系统存储过程：这类过程能把任意 SQL 放在参数里执行，
-        /// 若放行则 SqlTaskGuard 的防护形同虚设（sys.sp_executesql @stmt='...' 可直接执行 DDL/多语句）。
+        /// 若放行则等价于开放任意 SQL（sys.sp_executesql @stmt='...' 可直接执行 DDL/多语句）。
         /// </summary>
         /// <remarks>
         /// ProcedureNamePattern 已限定各段只含 [A-Za-z0-9_$#]，不存在引号 / 方括号 / 空白，

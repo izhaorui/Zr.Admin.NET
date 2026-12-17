@@ -184,14 +184,7 @@ namespace ZR.Admin.WebApi.Controllers
             }
             if (parm.TaskType == 3)
             {
-                if (StoredProcedureTaskExecutor.IsProcedureCall(parm.SqlText))
-                {
-                    StoredProcedureTaskExecutor.ValidateConfiguration(parm.SqlText, parm.JobParams);
-                }
-                else if (!SqlTaskGuard.IsSafe(parm.SqlText, out var unsafeReason))
-                {
-                    throw new CustomException($"SQL 语句未通过安全校验：{unsafeReason}");
-                }
+                StoredProcedureTaskExecutor.ValidateConfiguration(parm.SqlText, parm.JobParams);
             }
             if (parm.TaskType == 1 && (parm.AssemblyName.IsEmpty() || parm.ClassName.IsEmpty()))
             {
@@ -237,14 +230,7 @@ namespace ZR.Admin.WebApi.Controllers
             }
             if (parm.TaskType == 3)
             {
-                if (StoredProcedureTaskExecutor.IsProcedureCall(parm.SqlText))
-                {
-                    StoredProcedureTaskExecutor.ValidateConfiguration(parm.SqlText, parm.JobParams);
-                }
-                else if (!SqlTaskGuard.IsSafe(parm.SqlText, out var unsafeReason))
-                {
-                    throw new CustomException($"SQL 语句未通过安全校验：{unsafeReason}");
-                }
+                StoredProcedureTaskExecutor.ValidateConfiguration(parm.SqlText, parm.JobParams);
             }
 
             if (tasksQz.IsStart == 1)

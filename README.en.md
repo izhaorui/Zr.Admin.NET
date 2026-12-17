@@ -121,7 +121,7 @@ Vue Front-end technology stack: Vue 3 with Vite + Pinia + Element Plus, Vue 2 wi
 9. System Interface: Use Swagger to generate relevant API interface documentation.
 10. Service monitoring: Monitor the current system CPU, memory, disk, stack, and other related information.
 11. Online Builder: Drag form elements to generate the corresponding VUE code (only VUE2 supported).
-12. Task system: Based on Quartz.NET, schedule tasks online (add, modify, delete, manually execute) with execution result logs; supports assembly / HTTP jobs, per-tenant fan-out, and `SqlTaskGuard` validation for SQL jobs (no multi-statement, DDL, system stored procedures, or full-table UPDATE/DELETE without WHERE).
+12. Task system: Based on Quartz.NET, schedule tasks online (add, modify, delete, manually execute) with execution result logs; supports assembly / HTTP jobs and per-tenant fan-out; SQL jobs only call business stored procedures with parameterized arguments (system schemas and sp_/xp_ procedures are rejected; raw SQL execution is not supported).
 13. Article management: You can write article records.
 14. Code generation: You can generate front-end and back-end code (.cs, .vue, .js, .sql, etc.) with one click, support download, customize the configuration of front-end display controls, and make development faster and more efficient (the strongest in history).
 15. Parameter management: dynamically configure common parameters for the system.
