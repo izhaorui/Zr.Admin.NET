@@ -13,9 +13,23 @@ namespace ZR.Tasks.TaskScheduler
     /// <summary>
     /// Executes SQL tasks through schema-qualified stored procedures with parameterized arguments.
     /// </summary>
+    /// <remarks>
+    /// 只允许调用业务存储过程。系统 schema（sys / INFORMATION_SCHEMA）与系统过程前缀（sp_ / xp_）一律拒绝：
+    /// sys.sp_executesql 这类过程会把任意语句当成参数执行，从而完整绕开 SqlTaskGuard 的关键字 / 多语句 /
+    /// 全表写校验（例如 sys.sp_executesql @stmt='CREATE TABLE ...'），等价于开放任意 SQL 执行。
+    /// 该校验在保存（ValidateConfiguration）与运行时执行（Execute）走同一条路径，
+    /// 因此修复前已入库的存量任务在启动/执行时同样会被拦下。
+    /// </remarks>
     public static class StoredProcedureTaskExecutor
     {
         private const int MaxParameterCount = 100;
+
+        // 系统 schema（小写）。其下对象均为数据库内置，业务任务不应直接调用。
+        private static readonly string[] ForbiddenSchemas = { "sys", "information_schema" };
+
+        // 系统存储过程前缀（小写）。sp_executesql / sp_prepare / sp_execute 等可执行动态 SQL，
+        // xp_ / sp_ 亦覆盖 xp_cmdshell 等扩展过程。按「名称段开头」匹配，非整词匹配。
+        private static readonly string[] ForbiddenProcedurePrefixes = { "sp_", "xp_" };
         private static readonly Regex ProcedureNamePattern = new(
             @"^(?:[A-Za-z_][A-Za-z0-9_$#]*\.){1,2}[A-Za-z_][A-Za-z0-9_$#]*$",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -61,6 +75,42 @@ namespace ZR.Tasks.TaskScheduler
             {
                 throw new CustomException(
                     $"存储过程名称格式无效，必须使用 schema.ProcedureName 或 database.schema.ProcedureName：{procedureName}");
+            }
+
+            EnsureNotSystemProcedure(procedureName);
+        }
+
+        /// <summary>
+        /// 拦截系统 schema 与系统存储过程：这类过程能把任意 SQL 放在参数里执行，
+        /// 若放行则 SqlTaskGuard 的防护形同虚设（sys.sp_executesql @stmt='...' 可直接执行 DDL/多语句）。
+        /// </summary>
+        /// <remarks>
+        /// ProcedureNamePattern 已限定各段只含 [A-Za-z0-9_$#]，不存在引号 / 方括号 / 空白，
+        /// 因此直接按 '.' 拆分取段是安全的。name 为「存储过程名称」，schema 为倒数第二段
+        /// （database.schema.procedure 取 schema，schema.procedure 取第 1 段）。
+        /// </remarks>
+        private static void EnsureNotSystemProcedure(string procedureName)
+        {
+            var segments = procedureName.Split('.');
+            var schema = segments.Length >= 2 ? segments[segments.Length - 2] : null;
+
+            foreach (var forbidden in ForbiddenSchemas)
+            {
+                if (string.Equals(schema, forbidden, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new CustomException(
+                        $"不允许调用系统 Schema({schema}) 下的存储过程：{procedureName}；SQL 任务只允许调用业务存储过程");
+                }
+            }
+
+            var name = segments[segments.Length - 1];
+            foreach (var prefix in ForbiddenProcedurePrefixes)
+            {
+                if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new CustomException(
+                        $"不允许调用系统存储过程：{procedureName}（禁止前缀 {prefix}）；SQL 任务只允许调用业务存储过程");
+                }
             }
         }
 
