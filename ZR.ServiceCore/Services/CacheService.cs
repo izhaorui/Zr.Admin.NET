@@ -191,6 +191,8 @@ namespace ZR.ServiceCore.Services
         {
             var ck = BuildTenantKey(CK_phoneSmsCode + key);
 
+            // 重新下发验证码时清掉上一轮的一次性消费标记，否则 10 分钟内新验证码会被 ConsumePhoneCode 误判为已使用
+            CacheStore.For(CacheBackend.Cache).Remove(ck + "_used");
             return CacheHelper.SetCache(ck, val, 10);
         }
 
@@ -210,6 +212,34 @@ namespace ZR.ServiceCore.Services
                 return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// 校验并一次性消费手机验证码：值匹配才消费，消费后立即失效。
+        /// 先以 TrySet 原子抢占"已消费"标记（Redis SETNX / 内存锁），并发提交同一验证码只有一个请求能通过；
+        /// 未命中/不匹配时不删除原验证码，避免他人用错误验证码销毁合法用户的验证码。
+        /// </summary>
+        /// <param name="key"></param>
+        /// <param name="val"></param>
+        /// <returns></returns>
+        public static bool ConsumePhoneCode(string key, string val)
+        {
+            if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(val)) return false;
+            var ck = BuildTenantKey(CK_phoneSmsCode + key);
+            var save_code = CacheHelper.Get(ck);
+
+            if (save_code == null || !save_code.Equals(val))
+            {
+                return false;
+            }
+
+            if (!CacheStore.For(CacheBackend.Cache).TrySet(ck + "_used", 1, 10))
+            {
+                return false;
+            }
+
+            CacheHelper.Remove(ck);
+            return true;
         }
         /// <summary>
         /// 缓存手机验证码

@@ -1,6 +1,7 @@
 using Infrastructure.Captcha;
 using Microsoft.AspNetCore.Mvc;
 using ZR.Admin.WebApi.Extensions;
+using ZR.Infrastructure.Helper;
 using ZR.Model.Models;
 using ZR.Model.System;
 using ZR.Model.System.Dto;
@@ -397,18 +398,24 @@ namespace ZR.Admin.WebApi.Controllers.System
         [AllowAnonymous]
         public IActionResult GenerateQrcode(string uuid, string deviceId)
         {
-            var state = Guid.NewGuid().ToString();
+            // 二维码会话标识与 state 均由服务端签发，不再使用客户端传入的 uuid：
+            // 防止攻击者预先构造/复用已知二维码标识，把确认后的登录态写入指定会话。
+            var serverUuid = Guid.NewGuid().ToString("N");
+            var state = Guid.NewGuid().ToString("N");
             var dict = new Dictionary<string, object>
             {
-                { "state", state }
+                { "state", state },
+                { "deviceId", deviceId ?? string.Empty },
+                { "status", "pending" }
             };
-            CacheService.SetScanLogin(uuid, dict);
+            CacheService.SetScanLogin(serverUuid, dict);
             return SUCCESS(new
             {
                 status = 1,
                 state,
-                uuid,
-                codeContent = new { uuid, deviceId }// "https://qm.qq.com/cgi-bin/qm/qr?k=kgt4HsckdljU0VM-0kxND6d_igmfuPlL&authKey=r55YUbruiKQ5iwC/folG7KLCmZ++Y4rQVgNlvLbUniUMkbk24Y9+zNuOmOnjAjRc&noverify=0"
+                uuid = serverUuid,
+                // 二维码只包含服务端签发的 uuid 与 state；deviceId 仅由发起端本地持有并用于轮询校验
+                codeContent = new { uuid = serverUuid, state }// "https://qm.qq.com/cgi-bin/qm/qr?k=kgt4HsckdljU0VM-0kxND6d_igmfuPlL&authKey=r55YUbruiKQ5iwC/folG7KLCmZ++Y4rQVgNlvLbUniUMkbk24Y9+zNuOmOnjAjRc&noverify=0"
             });
         }
 
@@ -423,11 +430,19 @@ namespace ZR.Admin.WebApi.Controllers.System
         {
             int status = -1;
             object token = string.Empty;
-            if (CacheService.GetScanLogin(dto.Uuid) is Dictionary<string, object> str)
+            if (dto != null && !string.IsNullOrWhiteSpace(dto.Uuid)
+                && CacheService.GetScanLogin(dto.Uuid) is Dictionary<string, object> str)
             {
+                // 只有生成二维码的同一设备（deviceId）才能轮询取走登录态，防止二维码泄露后被他人抢先截取 token
+                if (str.TryGetValue("deviceId", out var expectedDevice)
+                    && !string.Equals(Convert.ToString(expectedDevice), dto.DeviceId ?? string.Empty, StringComparison.Ordinal))
+                {
+                    return SUCCESS(new { status, token });
+                }
+
                 status = 0;
                 str.TryGetValue("token", out token);
-                if (str.ContainsKey("status") && (string)str.GetValueOrDefault("status") == "success")
+                if (str.ContainsKey("status") && Convert.ToString(str.GetValueOrDefault("status")) == "success")
                 {
                     status = 2;//扫码成功
                     CacheService.RemoveScanLogin(dto.Uuid);
@@ -449,13 +464,32 @@ namespace ZR.Admin.WebApi.Controllers.System
         public IActionResult ScanLogin([FromBody] ScanDto dto)
         {
             if (dto == null) { return ToResponse(ResultCode.CUSTOM_ERROR, "扫码失败"); }
+            if (string.IsNullOrWhiteSpace(dto.Uuid)) { return ToResponse(ResultCode.CUSTOM_ERROR, "扫码失败"); }
             var name = App.HttpContext.GetName();
 
             sysLoginService.CheckLockUser(name);
 
             LoginUser tokenModel = JwtUtil.GetLoginUser(HttpContext);
-            if (CacheService.GetScanLogin(dto.Uuid) is not null)
+            if (tokenModel == null)
             {
+                return ToResponse(ResultCode.DENY, "登录已过期，请重新登录");
+            }
+            if (CacheService.GetScanLogin(dto.Uuid) is Dictionary<string, object> scan)
+            {
+                // state 必须与生成二维码时服务端下发的值一致（二维码载荷携带，移动端扫码后原样回传），
+                // 防止伪造/跨会话的确认请求把登录态写进别人的二维码会话
+                if (!scan.TryGetValue("state", out var cachedState)
+                    || string.IsNullOrWhiteSpace(dto.State)
+                    || !string.Equals(Convert.ToString(cachedState), dto.State, StringComparison.Ordinal))
+                {
+                    return ToResponse(ResultCode.FAIL, "二维码已失效");
+                }
+                // 已确认过的二维码不允许再次扫码覆盖 token，保证确认动作一次性
+                if (scan.TryGetValue("status", out var scanStatus) && Convert.ToString(scanStatus) == "success")
+                {
+                    return ToResponse(ResultCode.FAIL, "二维码已失效");
+                }
+
                 // 双因子闸门：已启用 2FA 的用户，移动端"当前会话"必须确实通过了 2FA。
                 // 只认 JWT 内的 TwoFactorOk：它由签发那一刻的账号状态决定，续期只延续、不重新推算，
                 // 因此"启用 2FA 之前签发"的旧 token 永远是 false，扫码会被挡下 —— 不能用缓存标记兜底，
@@ -474,6 +508,8 @@ namespace ZR.Admin.WebApi.Controllers.System
                 CacheService.SetTwoFactorSessionOk(tokenModel.UserId, tokenModel.SessionId);
                 Dictionary<string, object> dict = new()
                 {
+                    { "state", Convert.ToString(cachedState) },
+                    { "deviceId", Convert.ToString(scan.GetValueOrDefault("deviceId")) ?? string.Empty },
                     { "status", "success" },
                     { "token", JwtUtil.GenerateJwtToken(JwtUtil.AddClaims(tokenModel)) }
                 };
@@ -548,7 +584,7 @@ namespace ZR.Admin.WebApi.Controllers.System
             // 手机号维度同样受登录锁定约束：锁定期间直接拒绝，不再消耗验证码校验
             sysLoginService.CheckLockUser(loginBody.PhoneNum);
 
-            if (!CacheService.CheckPhoneCode(loginBody.PhoneNum, loginBody.PhoneCode))
+            if (!CacheService.ConsumePhoneCode(loginBody.PhoneNum, loginBody.PhoneCode))
             {
                 // 验证码错误计入失败次数，与密码错误共用同一阈值；放在写日志之前，日志落库异常不影响锁定
                 sysLoginService.RecordLoginFailure(loginBody.PhoneNum);
@@ -587,18 +623,59 @@ namespace ZR.Admin.WebApi.Controllers.System
         /// <returns></returns>
         [Route("/phoneBind")]
         [HttpPost]
+        [ActionPermissionFilter(Permission = "common")]
         [Log(Title = "手机号绑定")]
-        [AllowAnonymous]
         public IActionResult PhoneBind([FromBody] PhoneLoginDto loginBody)
         {
             if (loginBody == null) { throw new CustomException("请求参数错误"); }
             loginBody.LoginIP = HttpContextExtension.GetClientUserIp(HttpContext);
             var uid = HttpContext.GetUId();
-            if (!CacheService.CheckPhoneCode(loginBody.PhoneNum, loginBody.PhoneCode))
+            if (uid <= 0)
             {
+                return ToResponse(ResultCode.DENY, "登录已过期，请重新登录");
+            }
+            var userName = HttpContext.GetName() ?? uid.ToString();
+
+            // 手机号维度受登录锁定约束：验证码错误计入失败次数，避免无限次尝试绑定验证码
+            sysLoginService.CheckLockUser(loginBody.PhoneNum);
+
+            // 发短信时的唯一性检查与实际绑定存在时间差，改绑前必须复核，防止并发下手机号被重复绑定
+            if (sysUserService.CheckPhoneBind(loginBody.PhoneNum).Any(x => x != uid))
+            {
+                return ToResponse(ResultCode.CUSTOM_ERROR, "手机号已绑定其他账号");
+            }
+
+            if (!CacheService.ConsumePhoneCode(loginBody.PhoneNum, loginBody.PhoneCode))
+            {
+                sysLoginService.RecordLoginFailure(loginBody.PhoneNum);
+
+                var failClientInfo = HttpContext.GetClientInfo();
+                sysLoginService.AddLoginInfo(new SysLogininfor
+                {
+                    UserName = userName,
+                    UserId = uid,
+                    Ipaddr = loginBody.LoginIP,
+                    LoginLocation = HttpContextExtension.GetIpInfo(loginBody.LoginIP),
+                    LoginTime = DateTime.Now,
+                    AuthType = LoginAuthType.SmsCode,
+                    Browser = failClientInfo.ToString(),
+                    Os = failClientInfo.OS.ToString(),
+                    Status = "1",
+                    Msg = "手机号绑定验证码错误"
+                });
+
                 return ToResponse(ResultCode.CUSTOM_ERROR, "短信验证码错误");
             }
             var result = sysUserService.ChangePhoneNum(uid, loginBody.PhoneNum);
+            if (result > 0)
+            {
+                sysLoginService.ClearLoginFailure(loginBody.PhoneNum);
+                logger.Info($"手机号绑定成功：UserId={uid}，PhoneNum={MaskUtil.MaskPhone(loginBody.PhoneNum)}");
+            }
+            else
+            {
+                logger.Warn($"手机号绑定失败：UserId={uid}，PhoneNum={MaskUtil.MaskPhone(loginBody.PhoneNum)}");
+            }
 
             return SUCCESS(result);
         }
