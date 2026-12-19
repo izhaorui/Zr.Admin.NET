@@ -66,6 +66,15 @@ namespace ZR.Admin.WebApi.Controllers.System
         public IActionResult SelectUserList([FromQuery] SysUserQueryDto user, PagerInfo pager)
         {
             var list = UserService.SelectUserList(user, pager);
+            // 工作流选人只需要标识与显示名，禁止经 common 权限接口扩散手机号/邮箱等用户资料
+            list.Result = list.Result.Select(u => new SysUserDto
+            {
+                UserId = u.UserId,
+                UserName = u.UserName,
+                NickName = u.NickName,
+                DeptName = u.DeptName,
+                Status = u.Status
+            }).ToList();
 
             return SUCCESS(list);
         }
