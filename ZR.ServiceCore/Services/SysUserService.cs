@@ -89,6 +89,8 @@ namespace ZR.ServiceCore.Services
             list.Result.MaskField(
                 HttpContextExtension.HasSensitivePerm(App.HttpContext, SensitivePerms.ViewEmail),
                 it => it.Email, (it, v) => it.Email = v, MaskUtil.MaskEmail);
+            // 等保：列表、工作流选人、导出一律不回传密码哈希
+            list.Result?.ForEach(it => it.Password = null);
 
             return list;
         }
@@ -105,6 +107,11 @@ namespace ZR.ServiceCore.Services
                 .Where(f => f.UserId == userId && f.DelFlag == DelFlagEnum.Normal)
                 .First();
             var user = userModel.Adapt<SysUserDto>();
+            if (user != null)
+            {
+                // 等保：详情、个人中心、getInfo 等查询链路统一剥离密码哈希
+                user.Password = null;
+            }
             if (user != null && user.UserId > 0)
             {
                 if (user.LeaderId != null && user.LeaderId > 0)

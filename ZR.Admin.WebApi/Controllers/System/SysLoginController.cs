@@ -381,6 +381,8 @@ namespace ZR.Admin.WebApi.Controllers.System
             {
                 // 等保：注册的初始密码同样计入历史，否则用户可改回注册时的密码绕过"最近 N 次不得重复"
                 sysUserService.SavePasswordHistory(user.UserId, user.Password);
+                // 等保：响应中不返回密码哈希
+                user.Password = null;
                 return SUCCESS(user);
             }
             return ToResponse(ResultCode.CUSTOM_ERROR, "注册失败，请联系管理员");

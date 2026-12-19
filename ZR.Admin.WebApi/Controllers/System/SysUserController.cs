@@ -129,6 +129,11 @@ namespace ZR.Admin.WebApi.Controllers.System
             {
                 UserService.SavePasswordHistory(newUser.UserId, user.Password);
             }
+            if (newUser != null)
+            {
+                // 等保：新增用户响应中不返回密码哈希
+                newUser.Password = null;
+            }
 
             return SUCCESS(newUser);
         }
