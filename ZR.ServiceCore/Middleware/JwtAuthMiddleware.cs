@@ -70,7 +70,6 @@ namespace ZR.ServiceCore.Middleware
 
             string ip = HttpContextExtension.GetClientUserIp(context);
             string url = context.Request.Path;
-            string osType = context.Request.Headers["os"];
 
             var loginUser = JwtUtil.GetLoginUser(context);
             if (loginUser == null)
@@ -190,11 +189,9 @@ namespace ZR.ServiceCore.Middleware
 
                         var newToken = JwtUtil.GenerateJwtToken(JwtUtil.AddClaims(loginUser));
 
-                        if (!string.IsNullOrEmpty(osType))
-                        {
-                            context.Response.Headers.Append("Access-Control-Expose-Headers", "X-Refresh-Token");
-                        }
-
+                        // 无条件暴露续期响应头：PC(Vue3) 等浏览器端不会携带 os 头，
+                        // 若依赖 os 判断，跨域时浏览器会隐藏 x-refresh-token 导致续期失效。
+                        context.Response.Headers.Append("Access-Control-Expose-Headers", "X-Refresh-Token");
                         context.Response.Headers.Append("X-Refresh-Token", newToken);
                         _logger.LogInformation($"刷新Token: {loginUser.UserName}");
 

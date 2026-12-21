@@ -26,6 +26,7 @@ namespace Infrastructure
                     policy.WithOrigins(corsUrls ?? Array.Empty<string>())
                     .AllowAnyHeader()//允许任意头
                     .AllowCredentials()//允许cookie
+                    .WithExposedHeaders("X-Refresh-Token")//允许前端读取 JWT 自动续期响应头
                     .AllowAnyMethod();//允许任意方法
                 });
             });
