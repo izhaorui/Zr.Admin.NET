@@ -93,8 +93,40 @@ namespace ZR.Admin.WebApi.Controllers
         // 用 GET 但会真的发出企业消息：仅管理员可用，演示模式下另由 DemoModeMiddleware 兜底拦截
         [ActionPermissionFilter(Permission = "*:*:*")]
         [Log(Title = "企业消息测试")]
-        public IActionResult SendMsg(string msg, string toUser = "")
+        public IActionResult SendMsg(string msg = "", string toUser = "")
         {
+            if (msg.IsEmpty())
+            {
+                msg = $"""
+                    > 发送时间：{DateTime.Now:yyyy-MM-dd HH:mm:ss}
+                    > 接收人：{(toUser.IsEmpty() ? "默认配置 SendUser" : toUser)}
+
+                    这是一条**企业微信 Markdown 测试消息**，
+                    用于验证 WxNoticeHelper 的配置与连通性。
+
+                    ### 标题与文本
+                    普通文本 / **加粗文本**
+
+                    ### 行内代码
+                    `SendMsg("标题", "内容")`
+
+                    ### 链接
+                    [企业微信开发者中心](https://developer.work.weixin.qq.com/)
+
+                    ### 换行测试
+                    第一行
+                    第二行
+
+                    ### 颜色标签
+                    <font color="info">info 绿色</font>
+                    <font color="comment">comment 灰色</font>
+                    <font color="warning">warning 橙色</font>
+
+                    > 收到本消息说明配置正确；
+                    > 若日志报 errcode=60020，
+                    > 请将出口 IP 加入企业可信 IP 白名单。
+                    """;
+            }
             WxNoticeHelper.SendMsg("消息测试", msg, toUser, WxNoticeHelper.MsgType.markdown);
             return SUCCESS(msg);
         }

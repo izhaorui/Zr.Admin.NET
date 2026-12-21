@@ -21,7 +21,7 @@ namespace ZR.Workflow.Service.Engine
                 .ContinueWith(t => logger.Warn(t.Exception, $"企业微信通知后台异常 userId={userId}"), TaskContinuationOptions.OnlyOnFaulted);
         }
 
-        private void SendAsync(long userId, string title, string content, ISqlSugarClient db)
+        private async Task SendAsync(long userId, string title, string content, ISqlSugarClient db)
         {
             try
             {
@@ -32,8 +32,8 @@ namespace ZR.Workflow.Service.Engine
                     return;
                 }
 
-                var (code, msg) = WxNoticeHelper.SendMsg(title, content, wxUserId, WxNoticeHelper.MsgType.text);
-                if (code == 100)
+                var (code, msg) = await WxNoticeHelper.SendMsgAsync(title, content, wxUserId, WxNoticeHelper.MsgType.text).ConfigureAwait(false);
+                if (code == WxNoticeHelper.SuccessCode)
                     logger.Info($"企业微信通知已发送 userId={userId} wxUserId={wxUserId}");
                 else
                     logger.Warn($"企业微信通知发送失败 userId={userId} wxUserId={wxUserId} errmsg={msg}");

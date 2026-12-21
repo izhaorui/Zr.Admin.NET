@@ -133,16 +133,16 @@ namespace ZR.Tasks.TaskScheduler
         }
 
         /// <summary>
-        /// 企业微信：SendMsg 是同步 HTTP，放到线程池执行，避免阻塞 Job 线程。
+        /// 企业微信：放到线程池异步发送，避免阻塞 Job 线程。
         /// </summary>
         private static void NotifyWx(string title, string content)
         {
-            _ = Task.Run(() =>
+            _ = Task.Run(async () =>
             {
                 try
                 {
-                    var (code, msg) = WxNoticeHelper.SendMsg(title, content);
-                    if (code == 0)
+                    var (code, msg) = await WxNoticeHelper.SendMsgAsync(title, content).ConfigureAwait(false);
+                    if (code != WxNoticeHelper.SuccessCode)
                     {
                         logger.Warn($"企业微信通知未发送：{msg}");
                     }
