@@ -338,6 +338,9 @@ namespace ZR.Common.Email
         {
             return ex switch
             {
+                // MailKit 超时抛出的是 TimeoutException（"Operation timed out after N milliseconds"），
+                // 不是 OperationCanceledException，必须单独映射，否则会被误报成 SEND_ERROR
+                TimeoutException => EmailSendResult.Fail("TIMEOUT", $"邮件发送超时（{ResolveTimeoutMs(options) / 1000}秒）"),
                 OperationCanceledException => EmailSendResult.Fail("TIMEOUT", $"邮件发送超时或已取消（{options.TimeoutSeconds}秒）"),
                 MailKit.Security.AuthenticationException => EmailSendResult.Fail("AUTH_FAILED", ex.Message),
                 SmtpCommandException command => EmailSendResult.Fail($"SMTP_{(int)command.StatusCode}", command.Message),
@@ -374,28 +377,37 @@ namespace ZR.Common.Email
             mime.Date = DateTimeOffset.Now;
             mime.MessageId = MimeUtils.GenerateMessageId();
 
-            // 正文：HTML + 纯文本双版本；签名统一追加在纯文本末尾（保持历史行为）
-            var alternative = new MultipartAlternative();
-            if (!string.IsNullOrWhiteSpace(message.HtmlBody))
-            {
-                alternative.Add(new TextPart(TextFormat.Html) { Text = message.HtmlBody });
-            }
-
+            // 正文：有纯文本与 HTML 时组成 multipart/alternative。
+            // RFC 2046 要求按保真度从低到高排列：纯文本在前、HTML 在后，收件端取最后一个可显示的部分；
+            // 旧实现把 HTML 放前、纯文本（仅签名）放后，导致收件方只看到签名、看不到 HTML 里的统计数据。
             var plain = message.TextBody;
-            if (!string.IsNullOrWhiteSpace(options.Signature))
+            if (!string.IsNullOrWhiteSpace(plain) && !string.IsNullOrWhiteSpace(options.Signature))
             {
-                plain = string.IsNullOrWhiteSpace(plain) ? options.Signature : $"{plain}\r\n\r\n{options.Signature}";
-            }
-            if (!string.IsNullOrWhiteSpace(plain) || alternative.Count == 0)
-            {
-                alternative.Add(new TextPart(TextFormat.Plain) { Text = plain ?? string.Empty });
+                plain = $"{plain}\r\n\r\n{options.Signature}";
             }
 
-            MimeEntity body = alternative;
+            MimeEntity body;
+            if (!string.IsNullOrWhiteSpace(message.HtmlBody) && !string.IsNullOrWhiteSpace(plain))
+            {
+                var alternative = new MultipartAlternative();
+                alternative.Add(new TextPart(TextFormat.Plain) { Text = plain });
+                alternative.Add(new TextPart(TextFormat.Html) { Text = message.HtmlBody });
+                body = alternative;
+            }
+            else if (!string.IsNullOrWhiteSpace(message.HtmlBody))
+            {
+                // 纯 HTML 邮件不再附加"只有签名"的纯文本备选，避免纯文本客户端/部分收件端只显示签名
+                body = new TextPart(TextFormat.Html) { Text = message.HtmlBody };
+            }
+            else
+            {
+                body = new TextPart(TextFormat.Plain) { Text = plain ?? string.Empty };
+            }
+
             if (message.Attachments != null && message.Attachments.Count > 0)
             {
                 var mixed = new Multipart("mixed");
-                mixed.Add(alternative);
+                mixed.Add(body);
 
                 foreach (var attachment in message.Attachments)
                 {
