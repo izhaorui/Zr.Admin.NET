@@ -65,7 +65,7 @@ namespace Infrastructure.Controllers
         /// 导出临时目录。
         /// 生成的文件只用于本次响应回传，不能落在 wwwroot 下，否则会被静态资源中间件公网直读。
         /// </summary>
-        private static string GetExportTempDir()
+        protected static string GetExportTempDir()
         {
             string dir = Path.Combine(Path.GetTempPath(), "zradmin-export");
             Directory.CreateDirectory(dir);
@@ -287,6 +287,15 @@ namespace Infrastructure.Controllers
             return (sFileName, fullPath);
         }
 
+        protected (string, string) ExportExcelMini(object value, string sheetName, string fileName)
+        {
+            string sFileName = $"{fileName}{DateTime.Now:MM-dd-HHmmss}.xlsx";
+            string fullPath = Path.Combine(GetExportTempDir(), sFileName);
+
+            MiniExcel.SaveAs(fullPath, value, sheetName: sheetName);
+            return (sFileName, fullPath);
+        }
+
         /// <summary>
         /// 导出「列由运行时决定」的图表数据到 Excel（AI 聚合结果、销售趋势/排名等）。
         ///
@@ -409,6 +418,7 @@ namespace Infrastructure.Controllers
             }
             return jt.ToString(Formatting.None);
         }
+
         /// <summary>
         /// 导出多个工作表(Sheet)
         /// </summary>
