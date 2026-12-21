@@ -58,7 +58,10 @@ namespace Infrastructure.Model
         public string TenantId { get; set; }
         /// <summary>
         /// 用户所有权限
+        /// 不走 JWT 序列化：权限多时 UserData 会把 token 撑到十几 KB，超过 Node/Kestrel 的请求头上限，
+        /// 导致后续携带 Authorization 的请求全部 431。改为 JwtAuthMiddleware 从缓存/数据库回填。
         /// </summary>
+        [Newtonsoft.Json.JsonIgnore]
         public List<string> Permissions { get; set; } = [];
         /// <summary>
         /// 登录时预计算：用户可访问的部门 ID 集合（DEPT_CHILD + CUSTOM 的并集）。

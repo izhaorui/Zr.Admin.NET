@@ -281,7 +281,11 @@ namespace Infrastructure.Extensions
             // 优先从 HttpContext.Items 获取（JwtAuthMiddleware 已解析并存入，避免重复解析 JWT）
             if (context.Items.TryGetValue(CurrentUserCacheKey, out var cached) && cached is LoginUser tokenModel)
             {
-                tokenModel.Permissions ??= (List<string>)CacheHelper.GetCache(GlobalConstant.UserPermKEY + tokenModel.UserId) ?? [];
+                // Permissions 不再写入 JWT，反序列化后为空列表而非 null，不能再用 ??= 判断
+                if (tokenModel.Permissions == null || tokenModel.Permissions.Count == 0)
+                {
+                    tokenModel.Permissions = (List<string>)CacheHelper.GetCache(GlobalConstant.UserPermKEY + tokenModel.UserId) ?? [];
+                }
                 return tokenModel;
             }
 

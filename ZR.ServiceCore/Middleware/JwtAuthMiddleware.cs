@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using System.Security.Claims;
 using ZR.Common;
+using ZR.Model.System.Dto;
 using ZR.ServiceCore.Services;
 
 namespace ZR.ServiceCore.Middleware
@@ -32,7 +33,7 @@ namespace ZR.ServiceCore.Middleware
             TOKEN_REFRESH_THRESHOLD_MINUTES = _options.JwtSettings.RefreshTokenTime;
         }
 
-        public async Task InvokeAsync(HttpContext context, ISysUserService sysUserService, ISysTenantService sysTenantService, ISysConfigService sysConfigService)
+        public async Task InvokeAsync(HttpContext context, ISysUserService sysUserService, ISysTenantService sysTenantService, ISysConfigService sysConfigService, ISysPermissionService permissionService)
         {
             var path = context.Request.Path.Value ?? string.Empty;
 
@@ -78,6 +79,19 @@ namespace ZR.ServiceCore.Middleware
                 _logger.LogWarning("{Message}, ip={Ip}", msg, ip);
                 await context.Response.WriteAsJsonAsync(ApiResult.Error(ResultCode.DENY, msg));
                 return;
+            }
+
+            // 权限集合不再写入 JWT（权限多时 token 会超过请求头上限，导致后续请求 431），
+            // 这里从缓存回填；缓存缺失时回查数据库并回写，保证 HasPermission、sensitivePerms claim 与续期 token 仍正确。
+            if (loginUser.Permissions == null || loginUser.Permissions.Count == 0)
+            {
+                var perms = CacheService.GetUserPerms(GlobalConstant.UserPermKEY + loginUser.UserId);
+                if (perms == null)
+                {
+                    perms = permissionService.GetMenuPermission(new SysUserDto() { UserId = loginUser.UserId });
+                    CacheService.SetUserPerms(GlobalConstant.UserPermKEY + loginUser.UserId, perms);
+                }
+                loginUser.Permissions = perms ?? [];
             }
 
             // 注销吊销：logout 已把该会话号写入黑名单，命中即拒绝。
