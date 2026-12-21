@@ -1,13 +1,17 @@
 ﻿using Infrastructure;
 using Infrastructure.Attribute;
+using Infrastructure.Cache;
 using Infrastructure.Model;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
 using NLog;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.RegularExpressions;
 using ZR.Common;
+using ZR.Infrastructure.Helper;
 using ZR.Infrastructure.IPTools;
 using ZR.Model.System;
 using ZR.ServiceCore.Services;
@@ -66,6 +70,7 @@ namespace ZR.ServiceCore.Middleware
             string msg;
             string error = string.Empty;
             bool notice = true;
+            bool isSystemError = false;
             //自定义异常
             if (ex is CustomException customException)
             {
@@ -90,6 +95,7 @@ namespace ZR.ServiceCore.Middleware
                 msg = "服务器好像出了点问题，请联系系统管理员...";
                 error = $"异常原因：{ex.Message}{an1}";
                 logLevel = LogLevel.Error;
+                isSystemError = true;
                 context.Response.StatusCode = 500;
             }
 
@@ -151,12 +157,6 @@ namespace ZR.ServiceCore.Middleware
                 await context.Response.WriteAsync(responseResult, System.Text.Encoding.UTF8);
             }
 
-            string errorMsg = $"> 操作人：{sysOperLog.OperName}" +
-                $"\n> 操作地区：{sysOperLog.OperIp}({sysOperLog.OperLocation})" +
-                $"\n> 操作模块：{sysOperLog.Title}" +
-                $"\n> 操作地址：{sysOperLog.OperUrl}" +
-                $"\n> 错误信息：{msg}\n\n> {safeErrorMessage}";
-
             try
             {
                 // 从当前请求作用域解析：瞬态服务及其依赖按请求创建与释放，不会被中间件长期持有
@@ -168,14 +168,92 @@ namespace ZR.ServiceCore.Middleware
             }
 
             if (!notice) return;
+            // 业务校验异常（CustomException/参数异常）默认不推送，避免账号锁、第三方登录未启用等正常业务拒绝刷屏；按需开启
+            bool notifyBusiness = GetConfigBool(false, "WxCorp", "NotifyBusinessException");
+            if (!isSystemError && !notifyBusiness)
+            {
+                return;
+            }
+            // 相同异常冷却去重，避免异常风暴触发企业微信接口限频
+            int cooldownMinutes = GetConfigInt(5, "WxCorp", "NotifyCooldownMinutes");
+            if (cooldownMinutes > 0)
+            {
+                string cooldownKey = $"zr:exception:notify:{BuildNoticeCooldownKey(sysOperLog, msg, safeErrorMessage)}";
+                if (!CacheStore.Default.TrySet(cooldownKey, 1, cooldownMinutes))
+                {
+                    Logger.Debug($"重复异常通知处于冷却期，跳过推送：url={sysOperLog.OperUrl}, msg={msg}");
+                    return;
+                }
+            }
             try
             {
-                WxNoticeHelper.SendMsg("系统异常", errorMsg, msgType: WxNoticeHelper.MsgType.markdown);
+                string noticeTitle = isSystemError ? "系统异常" : "业务异常";
+                string errorMsg = BuildNoticeContent(sysOperLog, msg, safeErrorMessage, context.TraceIdentifier);
+                // 后台发送，避免推送占用异常响应/日志写入线程
+                WxNoticeHelper.SendMsgBackground(noticeTitle, errorMsg, msgType: WxNoticeHelper.MsgType.markdown);
             }
             catch (Exception noticeEx)
             {
                 Logger.Error(noticeEx, "发送异常通知失败");
             }
+        }
+
+        /// <summary>
+        /// 构造企业微信 markdown 异常通知内容：字段值做 markdown 转义与空值兜底，
+        /// 错误详情仅在摘要与原文不一致时追加（避免 "错误信息" 重复两遍）。
+        /// </summary>
+        private static string BuildNoticeContent(SysOperLog operLog, string msg, string detail, string traceId)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine($"> 时间：{DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+            string operName = string.IsNullOrWhiteSpace(operLog.OperName) ? "未登录/匿名" : operLog.OperName;
+            sb.AppendLine($"> 操作人：{WxNoticeHelper.EscapeMarkdown(operName)}");
+
+            string ip = string.IsNullOrWhiteSpace(operLog.OperIp) ? "未知" : operLog.OperIp;
+            string location = string.IsNullOrWhiteSpace(operLog.OperLocation) ? "" : $"({operLog.OperLocation})";
+            sb.AppendLine($"> 操作地区：{WxNoticeHelper.EscapeMarkdown(ip + location)}");
+
+            string module = string.IsNullOrWhiteSpace(operLog.Title) ? "-" : operLog.Title;
+            sb.AppendLine($"> 操作模块：{WxNoticeHelper.EscapeMarkdown(module)}");
+
+            string method = string.IsNullOrWhiteSpace(operLog.RequestMethod) ? "" : $"{operLog.RequestMethod} ";
+            string url = string.IsNullOrWhiteSpace(operLog.OperUrl) ? "-" : operLog.OperUrl;
+            sb.AppendLine($"> 操作地址：{WxNoticeHelper.EscapeMarkdown($"{method}{url}")}");
+            sb.AppendLine($"> 错误信息：{WxNoticeHelper.EscapeMarkdown(msg)}");
+            if (!string.IsNullOrWhiteSpace(traceId))
+            {
+                sb.AppendLine($"> 请求标识：{WxNoticeHelper.EscapeMarkdown(traceId)}");
+            }
+
+            if (!string.Equals(detail, msg, StringComparison.Ordinal))
+            {
+                const int detailMaxBytes = 800;
+                string trimmed = WxNoticeHelper.TruncateUtf8(detail, detailMaxBytes);
+                string[] lines = trimmed.Replace("\r\n", "\n").Split('\n');
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string line = WxNoticeHelper.EscapeMarkdown(lines[i], singleLine: false);
+                    sb.AppendLine(i == 0 ? $"> 错误详情：{line}" : $"> {line}");
+                }
+            }
+            return sb.ToString().TrimEnd();
+        }
+
+        private static bool GetConfigBool(bool defaultValue, params string[] sections)
+        {
+            return bool.TryParse(AppSettings.App(sections), out bool result) ? result : defaultValue;
+        }
+
+        private static int GetConfigInt(int defaultValue, params string[] sections)
+        {
+            return int.TryParse(AppSettings.App(sections), out int result) ? result : defaultValue;
+        }
+
+        private static string BuildNoticeCooldownKey(SysOperLog operLog, string msg, string detail)
+        {
+            string raw = $"{operLog.RequestMethod}|{operLog.OperUrl}|{msg}|{detail}";
+            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(raw));
+            return Convert.ToHexString(hash, 0, 8).ToLowerInvariant();
         }
 
         /// <summary>
@@ -191,11 +269,21 @@ namespace ZR.ServiceCore.Middleware
             @"\b(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?\b",
             RegexOptions.Compiled);
 
+        private static readonly Regex PhoneRegex = new(
+            @"(?<!\d)1[3-9]\d{9}(?!\d)",
+            RegexOptions.Compiled);
+
+        private static readonly Regex EmailRegex = new(
+            @"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+            RegexOptions.Compiled);
+
         private static string SanitizeErrorMessage(string message)
         {
             if (string.IsNullOrWhiteSpace(message)) return message;
             message = ConnStrKeyRegex.Replace(message, m => $"{m.Groups[1].Value}***");
             message = IpRegex.Replace(message, "***.***.***.***");
+            message = PhoneRegex.Replace(message, m => MaskUtil.MaskPhone(m.Value));
+            message = EmailRegex.Replace(message, m => MaskUtil.MaskEmail(m.Value));
             return message;
         }
 
