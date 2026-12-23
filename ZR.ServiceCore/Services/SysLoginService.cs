@@ -666,7 +666,8 @@ namespace ZR.ServiceCore.Services
                 if (failCount < maxRetryCount) return;
 
                 // 已在锁定期内不再写锁定，避免攻击者持续尝试把解锁时间无限推后
-                if (CacheService.GetLockUser(key) > 0) return;
+                var nowUnix = DateTimeOffset.Now.ToUnixTimeSeconds();
+                if (CacheService.GetLockUser(key) > nowUnix) return;
 
                 var lockUntil = DateTimeOffset.Now.ToUnixTimeSeconds() + lockMinutes * 60L;
                 CacheService.SetLockUser(key, lockUntil, lockMinutes);
@@ -700,6 +701,27 @@ namespace ZR.ServiceCore.Services
             catch (Exception ex)
             {
                 logger.Warn(ex, $"清除登录失败次数失败：Key={key}");
+            }
+        }
+
+        /// <summary>
+        /// 解除账号锁定：清除锁定状态与失败计数。
+        /// 用于管理员重置密码/人工解锁后让账号立即恢复登录，不必等待 lockTime 自然到期。
+        /// </summary>
+        public void UnlockAccount(string key)
+        {
+            key = NormalizeLoginKey(key);
+            if (key.Length == 0) return;
+
+            try
+            {
+                CacheService.RemoveLockUser(key);
+                CacheService.RemoveLoginFail(key);
+                logger.Info($"账号已解除登录锁定：Key={key}");
+            }
+            catch (Exception ex)
+            {
+                logger.Warn(ex, $"解除账号锁定失败：Key={key}");
             }
         }
 

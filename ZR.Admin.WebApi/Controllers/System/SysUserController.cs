@@ -23,6 +23,7 @@ namespace ZR.Admin.WebApi.Controllers.System
         private readonly ISysTenantService TenantService;
         private readonly ISysTwoFactorService TwoFactorService;
         private readonly IPasswordPolicyService PasswordPolicyService;
+        private readonly ISysLoginService LoginService;
 
         public SysUserController(
             ISysUserService userService,
@@ -31,7 +32,8 @@ namespace ZR.Admin.WebApi.Controllers.System
             ISysUserPostService userPostService,
             ISysTenantService tenantService,
             ISysTwoFactorService twoFactorService,
-            IPasswordPolicyService passwordPolicyService)
+            IPasswordPolicyService passwordPolicyService,
+            ISysLoginService loginService)
         {
             UserService = userService;
             RoleService = roleService;
@@ -40,6 +42,7 @@ namespace ZR.Admin.WebApi.Controllers.System
             TenantService = tenantService;
             TwoFactorService = twoFactorService;
             PasswordPolicyService = passwordPolicyService;
+            LoginService = loginService;
         }
 
         /// <summary>
@@ -236,6 +239,12 @@ namespace ZR.Admin.WebApi.Controllers.System
                 UserService.SavePasswordHistory(sysUser.UserId, newHash);
                 // 管理员重置密码通常意味着账号疑似泄露：与自助改密同一口径，同时清空设备信任
                 TwoFactorService.HandlePasswordChanged(sysUser.UserId);
+                // 重置密码后解除登录锁定：账号因多次失败被锁时，管理员重置密码后应能立即登录，不必等 lockTime 到期
+                var userName = UserService.SelectUserById(sysUser.UserId)?.UserName;
+                if (!string.IsNullOrWhiteSpace(userName))
+                {
+                    LoginService.UnlockAccount(userName);
+                }
             }
 
             return ToResponse(result);

@@ -120,6 +120,12 @@ namespace ZR.ServiceCore.Services
         /// </summary>
         /// <param name="key">账号标识（密码登录为用户名，短信登录为手机号）</param>
         void ClearLoginFailure(string key);
+
+        /// <summary>
+        /// 解除账号锁定：清除锁定状态与失败计数（管理员重置密码/人工解锁时调用）
+        /// </summary>
+        /// <param name="key">账号标识（密码登录为用户名，短信登录为手机号）</param>
+        void UnlockAccount(string key);
         /// <summary>
         /// 查询登录日志统计
         /// </summary>

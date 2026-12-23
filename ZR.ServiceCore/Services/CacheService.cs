@@ -155,6 +155,14 @@ namespace ZR.ServiceCore.Services
         }
 
         /// <summary>
+        /// 解除账号锁定（管理员重置密码/人工解锁时调用）
+        /// </summary>
+        public static void RemoveLockUser(string key)
+        {
+            CacheStore.For(CacheBackend.Cache).Remove(BuildTenantKey("lock_user_" + key));
+        }
+
+        /// <summary>
         /// 登录失败次数 +1，返回累加后的次数。首次写入时设置过期时间，避免失败次数永久累积。
         /// </summary>
         public static long IncreaseLoginFail(string key, int ttlMinutes)
