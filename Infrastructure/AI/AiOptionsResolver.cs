@@ -1,3 +1,4 @@
+using Infrastructure;
 using Infrastructure.Model;
 using Microsoft.Extensions.Logging;
 using System;
@@ -5,7 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 
-namespace Infrastructure.AI
+namespace ZR.Infrastructure.AI
 {
     /// <summary>
     /// AI 配置唯一读取入口：文件默认值 + 数据库覆盖。

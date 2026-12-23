@@ -1,4 +1,4 @@
-namespace Infrastructure.AI
+namespace ZR.Infrastructure.AI
 {
     /// <summary>
     /// AI 配置段的数据库覆盖存储（平台级）。

@@ -474,7 +474,7 @@ namespace ZR.Workflow.Service
             long recordId, long instanceId, string nodeName, string opinion,
             string tenantId, long operatorId, string operatorName)
         {
-            using var actorScope = new global::Infrastructure.AI.AiCallActorScope(tenantId, operatorId, operatorName);
+            using var actorScope = new global::ZR.Infrastructure.AI.AiCallActorScope(tenantId, operatorId, operatorName);
             try
             {
                 // 后台线程不能复用请求级 Context：调用方（AddRecord）此时通常仍在 RunInTx 事务内、

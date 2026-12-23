@@ -1,4 +1,4 @@
-using Infrastructure.AI;
+using ZR.Infrastructure.AI;
 using Infrastructure.Attribute;
 using Infrastructure.Model;
 using ZR.ServiceCore.AI.IService;

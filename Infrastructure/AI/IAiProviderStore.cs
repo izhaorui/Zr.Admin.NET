@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 
-namespace Infrastructure.AI
+namespace ZR.Infrastructure.AI
 {
     /// <summary>
     /// AI 模型渠道的读取契约（平台级）。

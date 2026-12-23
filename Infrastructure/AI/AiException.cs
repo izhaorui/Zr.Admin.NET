@@ -1,7 +1,6 @@
 using System;
-using System.Net;
 
-namespace Infrastructure.AI
+namespace ZR.Infrastructure.AI
 {
     /// <summary>
     /// 通用 AI 异常：当具体类型无法确定时使用。

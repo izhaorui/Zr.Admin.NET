@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 using Infrastructure;
-using Infrastructure.AI;
+using ZR.Infrastructure.AI;
 using Infrastructure.Attribute;
 using ZR.Model.AI;
 

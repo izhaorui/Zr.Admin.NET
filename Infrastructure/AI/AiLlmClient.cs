@@ -1,3 +1,4 @@
+using Infrastructure;
 using Infrastructure.Model;
 using Microsoft.Extensions.Logging;
 using System;
@@ -12,7 +13,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace Infrastructure.AI
+namespace ZR.Infrastructure.AI
 {
     /// <summary>
     /// 轻量 LLM 客户端：封装 OpenAI 兼容 chat/completions 调用，仅依赖 Infrastructure，

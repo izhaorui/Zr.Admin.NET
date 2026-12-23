@@ -1,8 +1,7 @@
-using System.Collections.Concurrent;
-using System.Text.Json;
 using Infrastructure;
-using Infrastructure.AI;
 using Infrastructure.Attribute;
+using System.Collections.Concurrent;
+using ZR.Infrastructure.AI;
 using ZR.Model.AI;
 // ServiceCore 全局引入了 Newtonsoft.Json，这里显式指向 System.Text.Json
 using JsonException = System.Text.Json.JsonException;

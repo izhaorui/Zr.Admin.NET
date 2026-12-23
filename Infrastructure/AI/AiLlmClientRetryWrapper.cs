@@ -6,7 +6,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace Infrastructure.AI
+namespace ZR.Infrastructure.AI
 {
     /// <summary>
     /// AI LLM 客户端重试包装器：在 AiLlmClient 基础上添加自动重试与异常标准化。

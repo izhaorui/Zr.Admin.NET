@@ -1,4 +1,4 @@
-using Infrastructure.AI;
+using ZR.Infrastructure.AI;
 using Infrastructure.Attribute;
 using Newtonsoft.Json.Linq;
 using NLog;

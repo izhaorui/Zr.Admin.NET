@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Infrastructure.AI
+namespace ZR.Infrastructure.AI
 {
     /// <summary>
     /// 单一渠道的「方言」描述：OpenAI 兼容协议之外，各家在字段名、可选扩展字段、默认地址上的差异。

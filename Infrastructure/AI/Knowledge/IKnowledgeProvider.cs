@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace Infrastructure.AI.Knowledge
+namespace ZR.Infrastructure.AI.Knowledge
 {
     /// <summary>
     /// 知识库检索统一契约：本框架只做「检索 + 引用」，不负责文档切片与向量化。

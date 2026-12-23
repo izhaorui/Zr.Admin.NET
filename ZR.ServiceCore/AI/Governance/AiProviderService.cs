@@ -1,9 +1,9 @@
-using System.Diagnostics;
-using System.Text.Json;
 using Infrastructure;
-using Infrastructure.AI;
 using Infrastructure.Attribute;
 using Infrastructure.Model;
+using System.Diagnostics;
+using System.Text.Json;
+using ZR.Infrastructure.AI;
 using ZR.Model;
 using ZR.Model.AI;
 using ZR.Model.AI.Dto;
@@ -534,7 +534,7 @@ namespace ZR.ServiceCore.AI.Governance
                 .First(x => x.Id == id && (x.Environment == environment || x.Environment == "*"));
         }
 
-        /// <summary>实体 → 列表 DTO：解密后只回显掩码，避免密文/明文出接口。</summary>
+        /// <summary>实体 → 列表 DTO：解密后只回显密钥前 12 位和后 4 位的掩码，避免密文/明文出接口。</summary>
         private static AiProviderListDto ToDto(AiProvider entity)
         {
             var models = new List<string>();

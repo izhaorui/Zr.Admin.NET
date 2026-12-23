@@ -1,8 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using Infrastructure.AI.Knowledge;
-
 namespace ZR.AiKnowledge
 {
     /// <summary>

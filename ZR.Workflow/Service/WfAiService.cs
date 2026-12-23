@@ -1,4 +1,4 @@
-using Infrastructure.AI;
+using ZR.Infrastructure.AI;
 using Microsoft.Extensions.Logging;
 using System.Text.Json;
 using ZR.Model.AI;

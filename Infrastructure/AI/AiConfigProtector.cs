@@ -1,10 +1,11 @@
+using Infrastructure;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Linq;
 using System.Text.Json.Nodes;
 
-namespace Infrastructure.AI
+namespace ZR.Infrastructure.AI
 {
     /// <summary>
     /// AI 配置的落库加密：整段 JSON 用 DataProtection 加密后存库，避免密钥随数据库备份泄露。
@@ -146,7 +147,7 @@ namespace Infrastructure.AI
     }
 
     /// <summary>
-    /// AI 配置的密钥掩码与“掩码回填”：接口只回显 <c>****后4位</c>，
+    /// AI 配置的密钥掩码与“掩码回填”：接口只回显长密钥的前 12 位和后 4 位，
     /// 保存时遇到掩码值则沿用库中已有密钥，避免前端把掩码写回导致密钥被破坏。
     /// </summary>
     public static class AiConfigMasking
@@ -160,7 +161,7 @@ namespace Infrastructure.AI
         /// </summary>
         private static readonly string[] IdentityKeys = { "id", "provider", "code", "name", "key", "model" };
 
-        /// <summary>把 JSON 中所有敏感字段替换为 <c>****后4位</c>；解析失败原样返回。</summary>
+        /// <summary>把 JSON 中所有敏感字段替换为脱敏值；解析失败原样返回。</summary>
         public static string MaskSecrets(string json)
         {
             if (string.IsNullOrWhiteSpace(json)) return json;
@@ -203,13 +204,19 @@ namespace Infrastructure.AI
             }
         }
 
-        /// <summary>单值掩码：保留后 4 位，短值只留 ****。</summary>
+        /// <summary>单值掩码：较长值保留前 12 位和后 4 位，短值完全隐藏。</summary>
         public static string MaskValue(string value)
-            => string.IsNullOrEmpty(value) ? value : (value.Length <= 8 ? "****" : $"****{value[^4..]}");
+            => string.IsNullOrEmpty(value)
+                ? value
+                : value.Length <= 24
+                    ? "****"
+                    : $"{value[..12]}****{value[^4..]}";
 
-        /// <summary>是否为掩码占位值。</summary>
+        /// <summary>是否为掩码占位值（兼容旧格式和新前后缀格式）。</summary>
         public static bool IsMasked(string value)
-            => !string.IsNullOrEmpty(value) && value.StartsWith("****", StringComparison.Ordinal);
+            => !string.IsNullOrEmpty(value)
+                && (value.StartsWith("****", StringComparison.Ordinal)
+                    || (value.Length == 20 && string.Compare(value, 12, "****", 0, 4, StringComparison.Ordinal) == 0));
 
         /// <summary>字段名是否属于敏感字段。</summary>
         public static bool IsSecretKey(string name)

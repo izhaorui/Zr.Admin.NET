@@ -1,4 +1,4 @@
-using Infrastructure.AI;
+using ZR.Infrastructure.AI;
 using Infrastructure.Helper;
 using ZR.Mall.Model;
 using ZR.Mall.Model.Dto;

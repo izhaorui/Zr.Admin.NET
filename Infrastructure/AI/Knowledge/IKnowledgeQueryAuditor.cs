@@ -1,8 +1,7 @@
-using System;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace Infrastructure.AI.Knowledge
+namespace ZR.Infrastructure.AI.Knowledge
 {
     /// <summary>
     /// 一次知识库检索的审计快照，由 <c>search_knowledge</c> 工具在检索结束时填写。

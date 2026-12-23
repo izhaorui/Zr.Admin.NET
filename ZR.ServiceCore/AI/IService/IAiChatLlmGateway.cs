@@ -1,4 +1,4 @@
-using Infrastructure.AI;
+using ZR.Infrastructure.AI;
 using Infrastructure.Model;
 
 namespace ZR.ServiceCore.AI.IService

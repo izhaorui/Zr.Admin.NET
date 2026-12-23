@@ -1,7 +1,8 @@
+using Infrastructure;
 using Microsoft.Extensions.Logging;
 using System.Collections.Concurrent;
 
-namespace Infrastructure.AI
+namespace ZR.Infrastructure.AI
 {
     /// <summary>
     /// AI 模块统一日志出口：集中"宿主优先、控制台兜底"的解析逻辑，供 <see cref="AiLlmClient"/>、

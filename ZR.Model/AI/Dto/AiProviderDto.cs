@@ -1,5 +1,3 @@
-using System.ComponentModel.DataAnnotations;
-
 namespace ZR.Model.AI.Dto
 {
     /// <summary>渠道列表查询条件。</summary>
@@ -56,7 +54,7 @@ namespace ZR.Model.AI.Dto
 
         public long Version { get; set; }
 
-        /// <summary>密钥掩码（****后四位）；未配置时为空</summary>
+        /// <summary>密钥掩码（长密钥保留前 12 位和后 4 位）；未配置时为空</summary>
         public string ApiKeyMask { get; set; }
 
         public string Remark { get; set; }

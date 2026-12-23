@@ -1,9 +1,6 @@
-using System.Threading;
-using System.Threading.Tasks;
 using Infrastructure;
-using Infrastructure.AI.Knowledge;
 using Infrastructure.Attribute;
-using Infrastructure.Extensions;
+using ZR.Infrastructure.AI.Knowledge;
 using ZR.Model.AI;
 
 namespace ZR.ServiceCore.AI.Knowledge

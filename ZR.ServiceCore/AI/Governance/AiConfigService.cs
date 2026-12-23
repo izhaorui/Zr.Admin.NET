@@ -1,6 +1,6 @@
 using System.Text.Json;
 using Infrastructure;
-using Infrastructure.AI;
+using ZR.Infrastructure.AI;
 using Infrastructure.Attribute;
 using Infrastructure.Model;
 using ZR.Model.AI;

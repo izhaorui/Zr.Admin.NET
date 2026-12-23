@@ -1,8 +1,9 @@
+using Infrastructure;
 using Infrastructure.Model;
 using System;
 using System.Threading.Tasks;
 
-namespace Infrastructure.AI
+namespace ZR.Infrastructure.AI
 {
     /// <summary>
     /// AI 能力公共基建，供各模块（系统 AI / 工作流 AI / AI 对话助手）复用：

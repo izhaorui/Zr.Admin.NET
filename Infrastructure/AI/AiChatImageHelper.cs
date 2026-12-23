@@ -7,7 +7,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Infrastructure.Model;
 
-namespace Infrastructure.AI
+namespace ZR.Infrastructure.AI
 {
     /// <summary>
     /// 办公助手发图：校验客户端图片 URL、转成视觉模型可消费的地址（本机文件转 data URI，公网 URL 原样下发）。

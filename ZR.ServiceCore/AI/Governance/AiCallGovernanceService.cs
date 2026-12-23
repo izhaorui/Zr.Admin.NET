@@ -1,10 +1,9 @@
 using Infrastructure;
-using Infrastructure.AI;
 using Infrastructure.Attribute;
 using Infrastructure.Cache;
 using Infrastructure.Model;
-using Microsoft.Extensions.Options;
 using NLog;
+using ZR.Infrastructure.AI;
 using ZR.Model.AI;
 
 namespace ZR.ServiceCore.AI.Governance

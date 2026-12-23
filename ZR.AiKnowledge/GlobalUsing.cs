@@ -1,6 +1,6 @@
 global using Infrastructure;
-global using Infrastructure.AI;
-global using Infrastructure.AI.Knowledge;
+global using ZR.Infrastructure.AI;
+global using ZR.Infrastructure.AI.Knowledge;
 global using Infrastructure.Attribute;
 global using Infrastructure.Controllers;
 global using Infrastructure.Enums;

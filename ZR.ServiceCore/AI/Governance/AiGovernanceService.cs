@@ -1,9 +1,8 @@
 using Infrastructure;
-using Infrastructure.AI;
 using Infrastructure.Attribute;
 using Infrastructure.Model;
-using Microsoft.Extensions.Options;
 using System.Diagnostics;
+using ZR.Infrastructure.AI;
 using ZR.Model;
 using ZR.Model.AI;
 using ZR.Model.AI.Dto;

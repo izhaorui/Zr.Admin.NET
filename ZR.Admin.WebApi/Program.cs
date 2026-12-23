@@ -1,27 +1,27 @@
 using AspNetCoreRateLimit;
 using FluentValidation;
-using SharpGrip.FluentValidation.AutoValidation.Mvc.Extensions;
+using Infrastructure.Cache;
+using Infrastructure.Captcha;
 using Infrastructure.Converter;
+using Infrastructure.Oss;
 using IP2Region.Net.Abstractions;
 using IP2Region.Net.XDB;
 using Microsoft.AspNetCore.Localization;
 using NLog.Web;
+using SharpGrip.FluentValidation.AutoValidation.Mvc.Extensions;
 using SqlSugar;
 using System.Globalization;
 using System.Text.Json;
 using ZR.Admin.WebApi.Extensions;
-using Infrastructure.Cache;
 using ZR.Common.DynamicApiSimple.Extens;
-using ZR.ServiceCore.Email;
-using Infrastructure.Oss;
-using ZR.Oss;
+using ZR.Infrastructure.AI;
 using ZR.Infrastructure.IPTools;
 using ZR.Infrastructure.WebExtensions;
 using ZR.Model;
+using ZR.Oss;
+using ZR.ServiceCore.Email;
 using ZR.ServiceCore.Signalr;
 using ZR.ServiceCore.SqlSugar;
-using Infrastructure.Captcha;
-using Infrastructure.AI;
 
 var builder = WebApplication.CreateBuilder(args);
 // NLog: Setup NLog for Dependency injection

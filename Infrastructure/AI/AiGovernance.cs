@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace Infrastructure.AI
+namespace ZR.Infrastructure.AI
 {
     /// <summary>
     /// 一次模型 HTTP 调用的治理输入：只描述“调用特征”（场景/模型/token 预估），不携带调用者身份。
