@@ -202,6 +202,8 @@ namespace ZR.ServiceCore.Services
         /// <returns></returns>
         public int UpdateUser(SysUserDto dto)
         {
+            CheckUserAllowed(new SysUser() { UserId = dto.UserId });
+            CheckUserDataScope(dto.UserId, DataScopeExtensions.GetCurrentUserId());
             SysUser user = dto.Adapt<SysUser>();
             var roleIds = RoleService.SelectUserRoles(user.UserId);
             var diffArr = roleIds.Where(c => !((IList)dto.RoleIds).Contains(c)).ToArray();
@@ -303,6 +305,8 @@ namespace ZR.ServiceCore.Services
         /// <returns></returns>
         public int ResetPwd(long userid, string password, string notifyContent = null)
         {
+            CheckUserAllowed(new SysUser() { UserId = userid });
+            CheckUserDataScope(userid, DataScopeExtensions.GetCurrentUserId());
             var result = Update(new SysUser()
             {
                 UserId = userid,
@@ -403,6 +407,7 @@ namespace ZR.ServiceCore.Services
         public int ChangeUserStatus(SysUser user)
         {
             CheckUserAllowed(user);
+            CheckUserDataScope(user.UserId, DataScopeExtensions.GetCurrentUserId());
             var result = Update(user, it => new { it.Status }, f => f.UserId == user.UserId);
             if (result > 0)
             {
@@ -474,6 +479,7 @@ namespace ZR.ServiceCore.Services
         public int DeleteUser(long userid)
         {
             CheckUserAllowed(new SysUser() { UserId = userid });
+            CheckUserDataScope(userid, DataScopeExtensions.GetCurrentUserId());
             var result = UseTran(() =>
             {
                 //删除用户与角色关联
@@ -551,12 +557,21 @@ namespace ZR.ServiceCore.Services
         }
 
         /// <summary>
-        /// 校验用户是否有数据权限
+        /// 校验用户是否有数据权限：目标用户必须在当前登录用户的数据权限范围内。
+        /// 利用 Queryable() 自动附加的部门数据权限过滤器来判断目标用户是否可见。
         /// </summary>
-        /// <param name="userid"></param>
-        /// <param name="loginUserId"></param>
+        /// <param name="userid">目标用户 ID</param>
+        /// <param name="loginUserId">当前登录用户 ID</param>
         public void CheckUserDataScope(long userid, long loginUserId)
         {
+            // Queryable() 内部已自动附加数据权限过滤器（All 权限跳过、部门/自定义/仅本人均生效），
+            // 因此这里只需检查目标用户是否在当前操作者的可见范围内。
+            var visible = Queryable().Where(u => u.UserId == userid).Any();
+            if (!visible)
+            {
+                logger.Warn($"数据权限越界：用户{loginUserId} 尝试操作用户{userid}，目标不在其数据权限范围内");
+                throw new CustomException("没有权限操作该用户数据");
+            }
         }
 
         /// <summary>
