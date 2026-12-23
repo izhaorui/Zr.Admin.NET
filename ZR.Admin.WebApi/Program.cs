@@ -62,6 +62,8 @@ builder.Services.AddCors(builder.Configuration);
 //普通验证码
 builder.Services.AddCaptchaProvider();
 // 读取额外配置文件（iprate.json 要在注册限流服务之前加载）
+// 管理端平台权限前缀独立配置，与 appsettings.json 的 TenantSettings 按子键合并读取。
+builder.Configuration.AddJsonFile("tenant.json", optional: false, reloadOnChange: true);
 builder.Configuration.AddJsonFile("iprate.json");
 // AI 独立配置：ai.json < ai.{Environment}.json < UserSecrets < 环境变量 < 命令行
 // CreateBuilder 之后再 AddJsonFile 会盖掉已加载的 UserSecrets/环境变量，因此这里补挂回去。

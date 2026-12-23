@@ -50,7 +50,7 @@ namespace ZR.ServiceCore.Middleware
                 var tenantId = App.GetCurrentTenantId();
                 var isMainTenant = string.Equals(tenantId, mainDb, StringComparison.OrdinalIgnoreCase);
 
-                // 非主租户不允许访问平台菜单能力，前缀列表从 appsettings.json 的 TenantSettings:PlatformMenuPermPrefixes 读取
+                // 非主租户不允许访问平台菜单能力，管理端前缀来自 tenant.json。
                 if (!isMainTenant && TenantFeaturePolicy.IsPlatformMenuPermission(Permission))
                 {
                     var apiResult = ApiResult.Error(ResultCode.FORBIDDEN, "当前租户不允许访问平台级能力，请切换主租户");

@@ -1,0 +1,25 @@
+{
+  // 管理端平台专属权限前缀；非主租户不可访问。
+  // 与 appsettings.json 的 TenantSettings 按子键合并读取。
+  "TenantSettings": {
+    "PlatformMenuPermPrefixes": [
+      "system:menu:",
+      "system:tenant:",
+      "system:tenantplanmenu:",
+      "system:sso:",
+      "system:config:",
+      "system:sms:send",
+      "monitor:job:",
+      "monitor:online:",
+      "system:lang:",
+      "monitor:server",
+      "monitor:cache",
+      "system:datascreen:list",
+      "emaillog",
+      "tool:emailtpl:",
+      "tool:email:send",
+      "tool:gen",
+      "ai:price:"
+    ]
+  }
+}
