@@ -6,6 +6,7 @@ using ZR.Model.Models;
 using ZR.Model.System;
 using ZR.Model.System.Dto;
 using ZR.ServiceCore.Model.Dto;
+using ZR.ServiceCore.Security;
 
 namespace ZR.Admin.WebApi.Controllers.System
 {
@@ -67,6 +68,7 @@ namespace ZR.Admin.WebApi.Controllers.System
         {
             if (loginBody == null) { throw new CustomException("请求参数错误"); }
 
+            TenantAuthenticationGuard.EnsureMatchingTenant(loginBody.TenantId);
             sysTenantService.CheckTenant(loginBody.TenantId);
             using var tenantScope = TenantContext.Change(loginBody.TenantId);
 
@@ -360,6 +362,8 @@ namespace ZR.Admin.WebApi.Controllers.System
         [Log(Title = "注册", BusinessType = BusinessType.INSERT)]
         public IActionResult Register([FromBody] RegisterDto dto)
         {
+            if (dto == null) { throw new CustomException("请求参数错误"); }
+            TenantAuthenticationGuard.EnsureMatchingTenant(dto.TenantId);
             SysConfig config = sysConfigService.GetSysConfigByKey("sys.account.register");
             if (config?.ConfigValue != "true")
             {
@@ -533,6 +537,8 @@ namespace ZR.Admin.WebApi.Controllers.System
         [AllowAnonymous]
         public IActionResult CheckMobile([FromBody] PhoneLoginDto dto)
         {
+            if (dto == null) { throw new CustomException("请求参数错误"); }
+            TenantAuthenticationGuard.EnsureMatchingTenant(dto.TenantId);
             dto.LoginIP = HttpContextExtension.GetClientUserIp(HttpContext);
             var uid = HttpContext.GetUId();
             //SysConfig sysConfig = sysConfigService.GetSysConfigByKey("sys.account.captchaOnOff");
@@ -581,6 +587,7 @@ namespace ZR.Admin.WebApi.Controllers.System
         public IActionResult PhoneLogin([FromBody] PhoneLoginDto loginBody)
         {
             if (loginBody == null) { throw new CustomException("请求参数错误"); }
+            TenantAuthenticationGuard.EnsureMatchingTenant(loginBody.TenantId);
             loginBody.LoginIP = HttpContextExtension.GetClientUserIp(HttpContext);
 
             // 手机号维度同样受登录锁定约束：锁定期间直接拒绝，不再消耗验证码校验

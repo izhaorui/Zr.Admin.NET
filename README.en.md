@@ -203,6 +203,8 @@ The project ships a complete **SaaS multi-tenant solution** based on **DB-per-te
 | Expiry management | Automatic expiry checks, reminders and batch queries for soon-to-expire tenants |
 | Platform menu isolation | Platform-only menus (tenant/menu management, etc.) visible only to the main tenant |
 
+When multi-tenancy is enabled, the `tenantId` in password login, SMS login and registration requests must match the tenant resolved from the domain or request header. Two-factor verification requests must use the same tenant. Member tokens are valid only for the tenant that issued them; users with older tokens lacking a tenant ID must sign in again.
+
 ## 🔐 Login & account security
 
 On top of JWT sign-in, the project now closes the loop on "anomalies are noticeable and everything is traceable". Settings live in the `TwoFactor` section of `appsettings` and are all optional (the defaults work out of the box).

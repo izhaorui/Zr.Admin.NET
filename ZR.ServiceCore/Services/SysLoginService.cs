@@ -17,6 +17,7 @@ using ZR.Model.System.Dto;
 using ZR.Repository;
 using ZR.ServiceCore.Model.Dto;
 using ZR.ServiceCore.Resources;
+using ZR.ServiceCore.Security;
 
 namespace ZR.ServiceCore.Services
 {
@@ -74,6 +75,7 @@ namespace ZR.ServiceCore.Services
         /// <param name="location">登录地点（调用方按 IP 解析后传入）</param>
         public LoginResultDto Login(LoginBodyDto loginBody, string location)
         {
+            TenantAuthenticationGuard.EnsureMatchingTenant(loginBody.TenantId);
             // 审计字段（地点/第一步凭据）在服务内固定，调用方不必再"记得"赋值
             var logininfor = new SysLogininfor
             {
@@ -154,6 +156,7 @@ namespace ZR.ServiceCore.Services
         /// </summary>
         public LoginResultDto PhoneLogin(PhoneLoginDto loginBody, SysUser user, string location)
         {
+            TenantAuthenticationGuard.EnsureMatchingTenant(loginBody.TenantId);
             var logininfor = new SysLogininfor
             {
                 LoginLocation = location,
@@ -212,12 +215,19 @@ namespace ZR.ServiceCore.Services
         /// 1) 票据先**一次性消费**，杜绝并发重放；
         /// 2) 验证失败时**归还票据**（未锁定才归还），让用户能在剩余有效期内重试输错的码；
         /// 3) 已锁定即达到失败上限，不再归还，否则持续试探可把票据续命到锁定解除；
-        /// 4) 租户来自票据载荷 —— 第二步是独立请求，此时尚不知道该读哪个库。
+        /// 4) 票据租户必须与第二步请求解析出的租户一致，避免使用已绑定到其他租户的服务。
         /// </summary>
         public LoginResultDto VerifyTwoFactor(TwoFactorVerifyDto dto)
         {
             var settings = TwoFactorOptions;
             var ticketMinutes = settings.TicketMinutes > 0 ? settings.TicketMinutes : 5;
+
+            var pending = CacheService.PeekTwoFactorTicket<TwoFactorTicketPayload>(dto.Ticket);
+            if (pending == null)
+            {
+                return new LoginResultDto { Status = LoginResultStatus.TicketExpired };
+            }
+            TenantAuthenticationGuard.EnsureMatchingTenant(pending.TenantId);
 
             var payload = CacheService.ConsumeTwoFactorTicket<TwoFactorTicketPayload>(dto.Ticket, ticketMinutes);
             if (payload == null)
@@ -225,6 +235,7 @@ namespace ZR.ServiceCore.Services
                 return new LoginResultDto { Status = LoginResultStatus.TicketExpired };
             }
 
+            TenantAuthenticationGuard.EnsureMatchingTenant(payload.TenantId);
             using var tenantScope = TenantContext.Change(payload.TenantId);
 
             var user = TwoFactorService.GetUserForAuth(payload.UserId);
@@ -281,6 +292,7 @@ namespace ZR.ServiceCore.Services
                 throw new CustomException(ResultCode.LOGIN_ERROR, "双因子验证已超时，请重新登录", false);
             }
 
+            TenantAuthenticationGuard.EnsureMatchingTenant(payload.TenantId);
             using var tenantScope = TenantContext.Change(payload.TenantId);
 
             var user = TwoFactorService.GetUserForAuth(payload.UserId);
@@ -317,16 +329,17 @@ namespace ZR.ServiceCore.Services
             var settings = TwoFactorOptions;
             var challengeMinutes = settings.WebAuthnChallengeMinutes > 0 ? settings.WebAuthnChallengeMinutes : 5;
 
-            var challengePayload = CacheService.ConsumeWebAuthnChallenge<WebAuthnChallengePayload>(dto.Challenge, challengeMinutes);
-            if (challengePayload == null)
-            {
-                throw new CustomException(ResultCode.LOGIN_ERROR, "验证已超时，请重新验证", false);
-            }
-
             var payload = CacheService.PeekTwoFactorTicket<TwoFactorTicketPayload>(dto.Ticket);
             if (payload == null)
             {
                 throw new CustomException(ResultCode.LOGIN_ERROR, "双因子验证已超时，请重新登录", false);
+            }
+            TenantAuthenticationGuard.EnsureMatchingTenant(payload.TenantId);
+
+            var challengePayload = CacheService.ConsumeWebAuthnChallenge<WebAuthnChallengePayload>(dto.Challenge, challengeMinutes);
+            if (challengePayload == null)
+            {
+                throw new CustomException(ResultCode.LOGIN_ERROR, "验证已超时，请重新验证", false);
             }
 
             // 三者必须同时匹配：用途防跨流程（注册的 challenge 拿来登录）、

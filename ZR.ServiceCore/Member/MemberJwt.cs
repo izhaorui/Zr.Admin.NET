@@ -107,7 +107,18 @@ namespace ZR.ServiceCore.Member
                 var handler = new JwtSecurityTokenHandler();
                 var principal = handler.ValidateToken(token, GetValidationParameters(), out _);
                 var data = principal.Claims.FirstOrDefault(x => x.Type == ClaimKey)?.Value;
-                return string.IsNullOrWhiteSpace(data) ? null : JsonConvert.DeserializeObject<MemberToken>(data);
+                var member = string.IsNullOrWhiteSpace(data) ? null : JsonConvert.DeserializeObject<MemberToken>(data);
+                if (member != null && App.IsTenantEnabled())
+                {
+                    var tenantId = App.GetCurrentTenantId();
+                    if (string.IsNullOrWhiteSpace(member.TenantId) || string.IsNullOrWhiteSpace(tenantId)
+                        || !string.Equals(member.TenantId, tenantId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        NLog.LogManager.GetCurrentClassLogger().Warn($"会员令牌租户不匹配，请求已拒绝：RequestTenant={tenantId}, TokenTenant={member.TenantId}");
+                        return null;
+                    }
+                }
+                return member;
             }
             catch (Exception ex)
             {
