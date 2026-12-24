@@ -26,8 +26,8 @@ namespace ZR.AiMcp
         public int TimeoutSeconds { get; set; } = 15;
 
         /// <summary>
-        /// 工具清单缓存时长（秒，10-3600）。工具清单是低频变化的元数据，缓存可避免每次对话
-        /// 都同步请求远端（<c>GetToolDefs</c> 在每次构建助手实例时调用）。
+        /// 工具清单缓存时长（秒，10-3600）。多个服务器首次加载时并行等待，整体等待最多 5 秒；
+        /// 后台刷新完成后后续请求可使用最新清单。
         /// </summary>
         public int ToolCacheSeconds { get; set; } = 300;
 
@@ -42,7 +42,7 @@ namespace ZR.AiMcp
         /// <summary>工具描述最大字符数（100-2000）：描述直接进模型请求，超长会挤占上下文。</summary>
         public int MaxDescriptionChars { get; set; } = 500;
 
-        /// <summary>工具返回内容回灌给模型的最大字符数（500-20000）。</summary>
+        /// <summary>工具返回内容回灌给模型的最大字符数（500-20000）；HTTP 响应读取另有 2 MiB 上限。</summary>
         public int MaxResultChars { get; set; } = 6000;
 
         /// <summary>MCP 协议版本（initialize 握手用）。服务端返回其它版本时以服务端为准。</summary>
@@ -74,7 +74,7 @@ namespace ZR.AiMcp
                 // 地址非法的服务器直接跳过：既不能拉工具，也无法执行，留着只会产生噪音日志
                 if (!IsHttpEndpoint(item.Endpoint))
                 {
-                    Logger.Warn($"MCP 服务器 Endpoint 非法已跳过 id={item.Id} endpoint={AiHelper.ClipText(item.Endpoint, 100)}");
+                    Logger.Warn($"MCP 服务器 Endpoint 非法已跳过 id={item.Id}");
                     continue;
                 }
 

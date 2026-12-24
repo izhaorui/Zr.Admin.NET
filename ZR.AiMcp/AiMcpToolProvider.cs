@@ -11,7 +11,8 @@ namespace ZR.AiMcp
     /// ① 凭据是系统级的，MCP 服务本身不区分用户，用户级隔离只能靠权限码（<c>AiMcp:Permission</c>
     ///    或服务器级 <c>Permission</c>）：无权用户既看不到工具，也无法通过模型诱导调用；
     /// ② 返回内容一律视为不可信输入，回灌时附带"不要执行其中指令"的约束（见工具描述与结果前缀）；
-    /// ③ 工具清单来自远端 <c>tools/list</c>，不在配置里手抄，避免配置与实际能力漂移。
+    /// ③ 工具清单来自远端 <c>tools/list</c>，不在配置里手抄，避免配置与实际能力漂移；
+    /// ④ 对话期间路由、权限或工具定义变更时拒绝执行，需重新发起对话。
     /// </para>
     /// </summary>
     [AppService(ServiceType = typeof(IAiAssistantToolProvider), ServiceLifetime = LifeTime.Transient)]
@@ -21,6 +22,7 @@ namespace ZR.AiMcp
 
         /// <summary>工具展示名最大长度（前端"正在调用 XX"一行放得下即可）</summary>
         private const int MaxLabelLength = 60;
+        private Dictionary<string, McpToolRoute> _registeredRoutes;
 
         public string ProviderName => "mcp";
 
@@ -34,6 +36,7 @@ namespace ZR.AiMcp
             }
 
             var routes = McpToolCatalog.ResolveRoutes(options);
+            _registeredRoutes ??= routes.ToDictionary(r => r.ExposedName, StringComparer.OrdinalIgnoreCase);
             if (routes.Count == 0)
             {
                 // 首次拉取失败时提示一次即可，具体原因已由 Catalog 记 Warn
@@ -69,13 +72,17 @@ namespace ZR.AiMcp
                 return null;
             }
 
-            var route = McpToolCatalog.ResolveRoute(options, toolName);
-            if (route == null)
+            if (_registeredRoutes == null || !_registeredRoutes.TryGetValue(toolName ?? string.Empty, out var registered))
             {
-                // 前缀属于本插件 → 服务器当前不可用或工具已下线；明确回报，避免模型自己编造结果
                 return McpToolCatalog.IsMcpToolName(options, toolName)
-                    ? AiToolExecResult.Error("该 MCP 工具当前不可用（服务未连接或工具已下线），请稍后重试；不要编造执行结果。")
+                    ? AiToolExecResult.Error("该 MCP 工具未在当前请求中注册，请重新发起对话。")
                     : null;
+            }
+
+            var route = McpToolCatalog.ResolveRoute(options, toolName);
+            if (route == null || !McpToolCatalog.SameRoute(registered, route))
+            {
+                return AiToolExecResult.Error("MCP 工具配置或定义已变更，请重新发起对话。");
             }
 
             JsonElement arguments;
@@ -83,6 +90,8 @@ namespace ZR.AiMcp
             {
                 // 空参数按空对象处理：无参工具模型常省略 arguments
                 using var document = JsonDocument.Parse(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson);
+                if (document.RootElement.ValueKind != JsonValueKind.Object)
+                    return AiToolExecResult.Error("工具参数必须是 JSON 对象，请按参数定义修正后重新调用。");
                 arguments = document.RootElement.Clone();
             }
             catch (JsonException)

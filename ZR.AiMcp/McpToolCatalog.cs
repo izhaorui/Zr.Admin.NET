@@ -11,7 +11,7 @@ namespace ZR.AiMcp
     /// 策略（stale-while-revalidate）：
     /// ① 缓存新鲜 → 直接返回；
     /// ② 缓存过期但有旧数据 → 立即返回旧数据，同时后台刷新，对话不受影响；
-    /// ③ 没有任何数据（首次/首次即失败）→ 同步等一次（有上限），尽量让首次对话就能用上工具；
+    /// ③ 没有任何数据（首次/首次即失败）→ 并行等待，整体最多 5 秒；
     /// ④ 拉取失败 → 进入退避期（<see cref="AiMcpOptions.FailureRetrySeconds"/>），期间不再发请求。
     /// </para>
     /// <para>
@@ -30,14 +30,9 @@ namespace ZR.AiMcp
         /// <summary>server.Id → 客户端实例（携带 MCP 会话，必须跨请求复用）</summary>
         private static readonly Dictionary<string, ClientEntry> Clients = new(StringComparer.Ordinal);
 
-        /// <summary>server.Id → 进行中的刷新任务（单飞去重）</summary>
-        private static readonly Dictionary<string, Task> InFlight = new(StringComparer.Ordinal);
-
-        /// <summary>模型侧不兼容的 JSON Schema 字段：部分 provider 会因未知字段拒绝整个工具定义</summary>
-        private static readonly string[] UnsupportedSchemaKeys =
-        {
-            "$schema", "$id", "$defs", "definitions", "additionalProperties", "$comment"
-        };
+        /// <summary>server.Id → 当前配置版本及进行中的刷新任务。</summary>
+        private static readonly Dictionary<string, RefreshEntry> InFlight = new(StringComparer.Ordinal);
+        private static readonly Dictionary<string, string> CurrentKeys = new(StringComparer.Ordinal);
 
         /// <summary>
         /// 解析当前配置下的全部工具路由（模型可见名 → 远端工具）。
@@ -51,10 +46,13 @@ namespace ZR.AiMcp
             var servers = options.BuildServers();
             if (servers.Count == 0) return routes;
 
+            var snapshots = servers.Select(server => GetSnapshotAsync(server, options)).ToArray();
+            Task.WaitAll(snapshots, TimeSpan.FromSeconds(5));
             var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var server in servers)
+            for (var i = 0; i < servers.Count; i++)
             {
-                var snapshot = GetSnapshot(server, options);
+                var server = servers[i];
+                var snapshot = snapshots[i].IsCompletedSuccessfully ? snapshots[i].Result : null;
                 if (snapshot == null || snapshot.Tools.Count == 0) continue;
 
                 foreach (var tool in snapshot.Tools)
@@ -74,6 +72,15 @@ namespace ZR.AiMcp
             return ResolveRoutes(options)
                 .FirstOrDefault(r => string.Equals(r.ExposedName, exposedName, StringComparison.OrdinalIgnoreCase));
         }
+
+        /// <summary>确认执行路由与下发给模型和鉴权的定义一致。</summary>
+        public static bool SameRoute(McpToolRoute expected, McpToolRoute actual)
+            => string.Equals(expected.Server.Id, actual.Server.Id, StringComparison.Ordinal)
+                && string.Equals(expected.RemoteName, actual.RemoteName, StringComparison.Ordinal)
+                && string.Equals(expected.ClientKey, actual.ClientKey, StringComparison.Ordinal)
+                && string.Equals(expected.Permission, actual.Permission, StringComparison.Ordinal)
+                && string.Equals(expected.Description, actual.Description, StringComparison.Ordinal)
+                && string.Equals(JsonSerializer.Serialize(expected.Parameters), JsonSerializer.Serialize(actual.Parameters), StringComparison.Ordinal);
 
         /// <summary>
         /// 执行一次工具调用。
@@ -103,7 +110,7 @@ namespace ZR.AiMcp
         }
 
         /// <summary>取服务器快照，必要时触发（或同步等待）刷新。</summary>
-        private static McpServerSnapshot GetSnapshot(AiMcpServerOptions server, AiMcpOptions options)
+        private static async Task<McpServerSnapshot> GetSnapshotAsync(AiMcpServerOptions server, AiMcpOptions options)
         {
             Task refresh = null;
             var needWait = false;
@@ -112,6 +119,7 @@ namespace ZR.AiMcp
             {
                 var now = DateTime.UtcNow;
                 var clientKey = BuildClientKey(server, options);
+                CurrentKeys[server.Id] = clientKey;
 
                 Snapshots.TryGetValue(server.Id, out var snapshot);
                 // 连接信息变了：旧快照与旧会话都作废（换了端点还用旧会话会一直 404）
@@ -130,16 +138,21 @@ namespace ZR.AiMcp
                 }
 
                 // 新鲜缓存
-                if (snapshot != null && snapshot.Tools.Count > 0
+                if (snapshot != null && snapshot.FetchedAtUtc != DateTime.MinValue
                     && (now - snapshot.FetchedAtUtc).TotalSeconds < options.ToolCacheSeconds)
                 {
                     return snapshot;
                 }
 
-                if (!InFlight.TryGetValue(server.Id, out refresh))
+                if (!InFlight.TryGetValue(server.Id, out var pending) || pending.ClientKey != clientKey)
                 {
-                    refresh = Task.Run(() => RefreshAsync(server, options, clientKey));
-                    InFlight[server.Id] = refresh;
+                    var client = GetOrCreateClient(server, options, clientKey);
+                    refresh = Task.Run(() => RefreshAsync(server, options, clientKey, client));
+                    InFlight[server.Id] = new RefreshEntry { ClientKey = clientKey, Task = refresh };
+                }
+                else
+                {
+                    refresh = pending.Task;
                 }
 
                 // 有旧数据：先返回旧数据，让后台刷新在本次对话之外完成
@@ -159,27 +172,26 @@ namespace ZR.AiMcp
                     server.TimeoutSeconds > 0 ? server.TimeoutSeconds : options.TimeoutSeconds, 1, 120);
                 try
                 {
-                    refresh.Wait(TimeSpan.FromSeconds(timeout + 2));
+                    await refresh.WaitAsync(TimeSpan.FromSeconds(timeout + 2)).ConfigureAwait(false);
                 }
-                catch (AggregateException ex)
+                catch (TimeoutException)
                 {
-                    // 刷新内部已收口异常，这里只兜底线程等待期的聚合包装
-                    Logger.Warn(ex.Flatten(), $"MCP 工具清单同步等待异常 server={server.Id}");
+                    Logger.Warn($"MCP 工具清单等待超时 server={server.Id}");
                 }
             }
 
             lock (Gate)
             {
-                return Snapshots.TryGetValue(server.Id, out var result) ? result : null;
+                return Snapshots.TryGetValue(server.Id, out var result)
+                    && result.ClientKey == BuildClientKey(server, options) ? result : null;
             }
         }
 
         /// <summary>后台刷新一台服务器的工具清单；成功替换快照，失败保留旧工具并进入退避。</summary>
-        private static async Task RefreshAsync(AiMcpServerOptions server, AiMcpOptions options, string clientKey)
+        private static async Task RefreshAsync(AiMcpServerOptions server, AiMcpOptions options, string clientKey, McpHttpClient client)
         {
             try
             {
-                var client = GetOrCreateClient(server, options, clientKey);
 
                 // 整体预算：握手 + 分页拉取可能不止一跳，给单请求超时的 2 倍再加余量
                 var timeout = Math.Clamp(
@@ -191,6 +203,7 @@ namespace ZR.AiMcp
 
                 lock (Gate)
                 {
+                    if (!CurrentKeys.TryGetValue(server.Id, out var currentKey) || currentKey != clientKey) return;
                     Snapshots[server.Id] = new McpServerSnapshot
                     {
                         ServerId = server.Id,
@@ -203,7 +216,7 @@ namespace ZR.AiMcp
                     };
                 }
 
-                Logger.Info($"MCP 工具清单已更新 server={server.Id} endpoint={server.Endpoint} tools={tools.Count}");
+                Logger.Info($"MCP 工具清单已更新 server={server.Id} tools={tools.Count}");
             }
             catch (Exception ex)
             {
@@ -213,7 +226,9 @@ namespace ZR.AiMcp
                 {
                     // 保留上次成功拉到的工具：远端短暂故障时工具不应凭空消失，
                     // 否则模型会收到"工具不存在"，转而用编造的答案回复用户。
+                    if (!CurrentKeys.TryGetValue(server.Id, out var currentKey) || currentKey != clientKey) return;
                     Snapshots.TryGetValue(server.Id, out var previous);
+                    if (previous?.ClientKey != clientKey) previous = null;
                     Snapshots[server.Id] = new McpServerSnapshot
                     {
                         ServerId = server.Id,
@@ -227,13 +242,14 @@ namespace ZR.AiMcp
                 }
 
                 // 首次即失败会刷屏（每次对话都试一次），用 Warn 且只记一行摘要
-                Logger.Warn($"MCP 工具清单拉取失败 server={server.Id} endpoint={server.Endpoint} err={AiHelper.Truncate(message, 300)}");
+                Logger.Warn($"MCP 工具清单拉取失败 server={server.Id} err={AiHelper.Truncate(message, 300)}");
             }
             finally
             {
                 lock (Gate)
                 {
-                    InFlight.Remove(server.Id);
+                    if (InFlight.TryGetValue(server.Id, out var pending) && pending.ClientKey == clientKey)
+                        InFlight.Remove(server.Id);
                 }
             }
         }
@@ -258,13 +274,17 @@ namespace ZR.AiMcp
         }
 
         /// <summary>
-        /// 连接指纹：端点/密钥/协议版本任一变化都要重建会话。
+        /// 连接指纹：端点、密钥、请求头、协议版本及客户端限制变化时重建会话。
         /// 用哈希而不是明文拼串，避免调试输出或 dump 时连带泄漏密钥。
         /// </summary>
         private static string BuildClientKey(AiMcpServerOptions server, AiMcpOptions options)
         {
-            var raw = $"{server.Endpoint}|{server.ApiKey}|{options.ProtocolVersion}";
-            return McpNaming.ShortHash(raw);
+            var headers = (server.Headers ?? new Dictionary<string, string>())
+                .OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(x => x.Key, StringComparer.Ordinal)
+                .Select(x => new { Name = x.Key.ToLowerInvariant(), x.Value });
+            var raw = JsonSerializer.Serialize(new { server.Endpoint, server.ApiKey, options.ProtocolVersion, server.TimeoutSeconds, server.MaxTools, Headers = headers });
+            return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
         }
 
         /// <summary>构造单条路由（含工具名去重、描述拼装与 schema 清洗）。</summary>
@@ -293,6 +313,7 @@ namespace ZR.AiMcp
                 ExposedName = exposed,
                 Server = server,
                 RemoteName = tool.Name,
+                ClientKey = BuildClientKey(server, options),
                 Label = label,
                 // 权限：服务器级优先，回退全局；为空表示不做清单过滤
                 Permission = server.Permission ?? options.Permission,
@@ -326,8 +347,7 @@ namespace ZR.AiMcp
         }
 
         /// <summary>
-        /// 清洗入参 schema：移除 provider 不支持的关键字，补齐 type/properties。
-        /// 不重写业务结构——工具参数是远端契约，改写反而会让模型传错参数。
+        /// 保留远端参数 schema 的引用与约束，仅为缺省的对象结构补齐 type/properties。
         /// </summary>
         private static object BuildParameters(JsonElement schema)
         {
@@ -345,25 +365,9 @@ namespace ZR.AiMcp
 
             if (node is not JsonObject obj) return EmptySchema();
 
-            CleanSchema(obj);
             if (!obj.ContainsKey("type")) obj["type"] = "object";
             if (!obj.ContainsKey("properties")) obj["properties"] = new JsonObject();
             return obj;
-        }
-
-        /// <summary>递归删除不兼容关键字；遍历子节点前先实物化，避免边改边枚举。</summary>
-        private static void CleanSchema(JsonNode node)
-        {
-            switch (node)
-            {
-                case JsonObject obj:
-                    foreach (var key in UnsupportedSchemaKeys) obj.Remove(key);
-                    foreach (var child in obj.Select(p => p.Value).ToList()) CleanSchema(child);
-                    break;
-                case JsonArray array:
-                    foreach (var child in array.ToList()) CleanSchema(child);
-                    break;
-            }
         }
 
         private static JsonObject EmptySchema() => new()
@@ -386,6 +390,12 @@ namespace ZR.AiMcp
 
             /// <summary>最近一次失败摘要（仅日志/排查用，不下发模型）</summary>
             public string Error { get; init; }
+        }
+
+        private sealed class RefreshEntry
+        {
+            public string ClientKey { get; init; }
+            public Task Task { get; init; }
         }
 
         private sealed class ClientEntry

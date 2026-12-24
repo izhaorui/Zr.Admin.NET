@@ -36,13 +36,16 @@ namespace ZR.AiMcp
         /// <summary>远端原始工具名（执行时必须原样传回）</summary>
         public string RemoteName { get; init; }
 
+        /// <summary>生成路由时的连接配置版本。</summary>
+        public string ClientKey { get; init; }
+
         /// <summary>工具展示名（前端"正在调用 XX"），取 title 失败时退化为远端工具名</summary>
         public string Label { get; init; }
 
         /// <summary>最终下发的工具描述（已截断、已拼服务器上下文与安全提示）</summary>
         public string Description { get; init; }
 
-        /// <summary>清洗后的入参 schema（已移除模型侧不兼容字段）</summary>
+        /// <summary>远端入参 schema，缺省对象结构已补齐。</summary>
         public object Parameters { get; init; }
 
         /// <summary>生效权限码：服务器级优先，回退全局；为空表示不做清单过滤</summary>
@@ -97,10 +100,9 @@ namespace ZR.AiMcp
             var full = safePrefix + safeName;
             if (full.Length <= MaxNameLength) return full;
 
-            var hash = ShortHash(remoteName);
-            var keep = Math.Max(1, MaxNameLength - safePrefix.Length - hash.Length - 1);
-            var trimmed = safeName.Length > keep ? safeName[..keep] : safeName;
-            return $"{safePrefix}{trimmed}_{hash}";
+            var hash = ShortHash(full);
+            var keep = MaxNameLength - hash.Length - 1;
+            return $"{full[..keep]}_{hash}";
         }
 
         /// <summary>8 位稳定短哈希（FNV-1a 变体，仅用于区分截断后的同名工具，不作为安全用途）。</summary>

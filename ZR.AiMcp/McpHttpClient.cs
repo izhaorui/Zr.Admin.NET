@@ -25,6 +25,7 @@ namespace ZR.AiMcp
 
         /// <summary>单次 tools/list 最多翻页数，防止上游 nextCursor 异常导致死循环</summary>
         private const int MaxListPages = 5;
+        private const int MaxResponseBytes = 2 * 1024 * 1024;
 
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
 
@@ -50,10 +51,12 @@ namespace ZR.AiMcp
         private readonly AiMcpServerOptions _server;
         private readonly AiMcpOptions _options;
         private readonly SemaphoreSlim _initLock = new(1, 1);
+        private readonly SemaphoreSlim _recoveryLock = new(1, 1);
 
         private string _sessionId;
+        private string _negotiatedVersion;
         private int _requestId;
-        private bool _initialized;
+        private volatile bool _initialized;
 
         public McpHttpClient(AiMcpServerOptions server, AiMcpOptions options)
         {
@@ -74,6 +77,8 @@ namespace ZR.AiMcp
             {
                 if (_initialized) return;
 
+                _sessionId = null;
+                _negotiatedVersion = null;
                 var id = NextRequestId();
                 var payload = new JsonObject
                 {
@@ -94,19 +99,15 @@ namespace ZR.AiMcp
                 };
 
                 var result = await SendRawAsync(payload, id, cancellationToken).ConfigureAwait(false);
-                if (result.HasValue && result.Value.TryGetProperty("protocolVersion", out var version)
-                    && version.ValueKind == JsonValueKind.String)
-                {
-                    var negotiated = version.GetString();
-                    // 版本不一致不阻断：以服务端为准，仅记录便于排查工具行为差异
-                    if (!string.IsNullOrWhiteSpace(negotiated)
-                        && !string.Equals(negotiated, _options.ProtocolVersion, StringComparison.Ordinal))
-                    {
-                        Logger.Info($"MCP 协议版本协商 server={_server.Id} client={_options.ProtocolVersion} server={negotiated}");
-                    }
-                }
+                if (!result.HasValue || result.Value.ValueKind != JsonValueKind.Object
+                    || !result.Value.TryGetProperty("protocolVersion", out var version)
+                    || version.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(version.GetString()))
+                    throw new McpException("MCP 初始化响应缺少协议版本", "MCP 服务初始化响应无效。", "protocol");
 
-                _initialized = true;
+                var negotiated = version.GetString();
+                if (negotiated != _options.ProtocolVersion && negotiated != "2025-03-26" && negotiated != "2024-11-05")
+                    throw new McpException("MCP 服务选择了不支持的协议版本", "MCP 服务协议版本不受支持。", "protocol");
+                _negotiatedVersion = negotiated;
 
                 // 通知类消息无 id、无响应体；部分服务端对 notification 返回 202，个别返回空 200
                 var notifyId = 0;
@@ -115,16 +116,8 @@ namespace ZR.AiMcp
                     ["jsonrpc"] = "2.0",
                     ["method"] = "notifications/initialized"
                 };
-                try
-                {
-                    await SendRawAsync(notify, notifyId, cancellationToken).ConfigureAwait(false);
-                }
-                catch (McpException ex)
-                {
-                    // 握手已成功，initialized 通知失败（宽松实现 / 通知返回长连接）不应让整台服务器不可用：
-                    // 绝大多数服务端不强制校验该通知，继续走 tools/list 比直接判死更实用
-                    Logger.Warn($"MCP initialized 通知未被接受 server={_server.Id} code={ex.Code} err={AiHelper.Truncate(ex.Message, 200)}");
-                }
+                await SendRawAsync(notify, notifyId, cancellationToken).ConfigureAwait(false);
+                _initialized = true;
             }
             finally
             {
@@ -186,17 +179,9 @@ namespace ZR.AiMcp
         /// </summary>
         public async Task<McpCallResult> CallToolAsync(string remoteName, JsonElement arguments, CancellationToken cancellationToken)
         {
-            JsonNode argumentsNode;
-            try
-            {
-                argumentsNode = arguments.ValueKind == JsonValueKind.Object
-                    ? JsonNode.Parse(arguments.GetRawText())
-                    : new JsonObject();
-            }
-            catch (JsonException)
-            {
-                argumentsNode = new JsonObject();
-            }
+            if (arguments.ValueKind != JsonValueKind.Object)
+                throw new McpException("MCP 工具参数必须为对象", "MCP 工具参数必须是 JSON 对象。", "protocol");
+            var argumentsNode = JsonNode.Parse(arguments.GetRawText());
 
             var id = NextRequestId();
             var payload = new JsonObject
@@ -236,23 +221,32 @@ namespace ZR.AiMcp
                 await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
             }
 
+            var session = _sessionId;
             try
             {
-                return await SendRawAsync(payload, requestId, cancellationToken).ConfigureAwait(false);
+                return await SendRawAsync(payload, requestId, cancellationToken, session).ConfigureAwait(false);
             }
             catch (McpException ex) when (ex.Code == "session_expired")
             {
-                // 会话失效是 MCP 的正常生命周期（服务端重启/空闲回收），重建会话后重试一次即可，
-                // 不属于"盲目重试"：仅对 404+已有会话这一确定情形生效。
-                Logger.Warn($"MCP 会话失效，重建后重试 server={_server.Id}");
-                _initialized = false;
-                _sessionId = null;
-                await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
+                await _recoveryLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    if (string.Equals(session, _sessionId, StringComparison.Ordinal))
+                    {
+                        Logger.Warn($"MCP 会话失效，重新初始化 server={_server.Id}");
+                        _initialized = false;
+                        _sessionId = null;
+                        await EnsureInitializedAsync(cancellationToken).ConfigureAwait(false);
+                    }
+                }
+                finally
+                {
+                    _recoveryLock.Release();
+                }
 
-                // 重试需要新的 requestId：同一个 id 在部分服务端会被判为重复请求
                 var retryId = NextRequestId();
                 payload["id"] = retryId;
-                return await SendRawAsync(payload, retryId, cancellationToken).ConfigureAwait(false);
+                return await SendRawAsync(payload, retryId, cancellationToken, _sessionId).ConfigureAwait(false);
             }
         }
 
@@ -260,8 +254,10 @@ namespace ZR.AiMcp
         /// 真正发 HTTP 的一层：负责超时、鉴权头、会话头、状态码分类与 JSON-RPC 响应解析。
         /// 返回 <c>result</c> 节点（已 Clone，调用方无需关心 JsonDocument 生命周期）；通知类返回 null。
         /// </summary>
-        private async Task<JsonElement?> SendRawAsync(JsonObject payload, int requestId, CancellationToken cancellationToken)
+        private async Task<JsonElement?> SendRawAsync(JsonObject payload, int requestId, CancellationToken cancellationToken, string sentSession = null)
         {
+            var method = payload["method"]?.GetValue<string>();
+            if (method == "notifications/initialized") sentSession = _sessionId;
             var timeout = Math.Clamp(
                 _server.TimeoutSeconds > 0 ? _server.TimeoutSeconds : _options.TimeoutSeconds, 1, 120);
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -274,11 +270,12 @@ namespace ZR.AiMcp
             // 必须同时接受 JSON 与 SSE：Streamable HTTP 允许服务端以任一形式返回
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
-            request.Headers.TryAddWithoutValidation(ProtocolVersionHeader, _options.ProtocolVersion);
+            if (!string.Equals(method, "initialize", StringComparison.Ordinal))
+                request.Headers.TryAddWithoutValidation(ProtocolVersionHeader, _negotiatedVersion ?? _options.ProtocolVersion);
 
-            if (!string.IsNullOrEmpty(_sessionId))
+            if (!string.IsNullOrEmpty(sentSession))
             {
-                request.Headers.TryAddWithoutValidation(SessionHeader, _sessionId);
+                request.Headers.TryAddWithoutValidation(SessionHeader, sentSession);
             }
             if (!string.IsNullOrEmpty(_server.ApiKey))
             {
@@ -304,21 +301,21 @@ namespace ZR.AiMcp
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                throw new McpException($"MCP 请求超时 server={_server.Id} url={_server.Endpoint} timeout={timeout}s",
+                throw new McpException($"MCP 请求超时 server={_server.Id} timeout={timeout}s",
                     $"MCP 服务响应超时（{timeout} 秒），请稍后重试。", "timeout");
             }
-            catch (HttpRequestException ex)
+            catch (HttpRequestException)
             {
-                throw new McpException($"MCP 请求失败 server={_server.Id} url={_server.Endpoint} err={ex.Message}",
+                throw new McpException($"MCP 请求失败 server={_server.Id}",
                     "MCP 服务连接失败，请稍后重试或联系管理员。", "unreachable");
             }
 
             using (response)
             {
                 // 会话失效：MCP Streamable HTTP 规定服务端对未知/过期会话返回 404
-                if (response.StatusCode == HttpStatusCode.NotFound && !string.IsNullOrEmpty(_sessionId))
+                if (response.StatusCode == HttpStatusCode.NotFound && !string.IsNullOrEmpty(sentSession))
                 {
-                    throw new McpException($"MCP 会话已失效 server={_server.Id} session={_sessionId}",
+                    throw new McpException($"MCP 会话已失效 server={_server.Id}",
                         "MCP 服务会话已失效，请重试。", "session_expired");
                 }
 
@@ -329,7 +326,7 @@ namespace ZR.AiMcp
                 }
 
                 // 从 initialize 响应头记录会话（服务端可不提供，则后续请求不带会话头）
-                if (response.Headers.TryGetValues(SessionHeader, out var sessionValues))
+                if (method == "initialize" && response.IsSuccessStatusCode && response.Headers.TryGetValues(SessionHeader, out var sessionValues))
                 {
                     var session = sessionValues.FirstOrDefault();
                     if (!string.IsNullOrWhiteSpace(session))
@@ -340,22 +337,33 @@ namespace ZR.AiMcp
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    var body = await SafeReadAsync(response, cts.Token).ConfigureAwait(false);
-                    Logger.Warn($"MCP 返回非成功状态 server={_server.Id} status={(int)response.StatusCode} body={AiHelper.Truncate(body, 300)}");
+                    Logger.Warn($"MCP 返回非成功状态 server={_server.Id} status={(int)response.StatusCode}");
                     throw new McpException(
-                        $"MCP HTTP {(int)response.StatusCode} server={_server.Id} url={_server.Endpoint} body={AiHelper.Truncate(body, 500)}",
+                        $"MCP HTTP {(int)response.StatusCode} server={_server.Id}",
                         MapUserMessage((int)response.StatusCode),
                         MapErrorCode((int)response.StatusCode));
                 }
 
                 var mediaType = response.Content.Headers.ContentType?.MediaType;
-                if (string.Equals(mediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase))
+                string json;
+                try
                 {
-                    var sse = await ReadSseAsync(response, requestId, cts.Token).ConfigureAwait(false);
-                    return sse.HasValue ? ExtractResult(sse.Value) : null;
+                    if (string.Equals(mediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var sse = await ReadSseAsync(response, requestId, cts.Token).ConfigureAwait(false);
+                        return sse.HasValue ? ExtractResult(sse.Value) : null;
+                    }
+                    json = await SafeReadAsync(response, cts.Token).ConfigureAwait(false);
                 }
-
-                var json = await SafeReadAsync(response, cts.Token).ConfigureAwait(false);
+                catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                {
+                    throw new McpException($"MCP 响应读取超时 server={_server.Id} timeout={timeout}s",
+                        $"MCP 服务响应超时（{timeout} 秒），请稍后重试。", "timeout");
+                }
+                catch (IOException)
+                {
+                    throw new McpException($"MCP 响应读取失败 server={_server.Id}", "MCP 服务响应读取失败，请稍后重试。", "unreachable");
+                }
                 if (string.IsNullOrWhiteSpace(json))
                 {
                     return null;
@@ -369,10 +377,12 @@ namespace ZR.AiMcp
                 }
                 catch (JsonException ex)
                 {
-                    Logger.Error(ex, $"MCP 响应不是合法 JSON server={_server.Id} body={AiHelper.Truncate(json, 300)}");
+                    Logger.Error(ex, $"MCP 响应不是合法 JSON server={_server.Id}");
                     throw new McpException("MCP 响应格式非法", "MCP 服务返回内容无法识别，请检查服务端配置。", "parse");
                 }
 
+                if (requestId != 0 && (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("id", out var responseId) || !IdMatches(responseId, requestId)))
+                    throw new McpException("MCP 响应 ID 不匹配", "MCP 服务返回内容无法识别。", "protocol");
                 return ExtractResult(root);
             }
         }
@@ -384,7 +394,8 @@ namespace ZR.AiMcp
         private async Task<JsonElement?> ReadSseAsync(HttpResponseMessage response, int requestId, CancellationToken cancellationToken)
         {
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            using var reader = new StreamReader(stream, Encoding.UTF8);
+            using var bounded = new McpBoundedStream(stream, MaxResponseBytes);
+            using var reader = new StreamReader(bounded, Encoding.UTF8);
 
             var data = new StringBuilder();
             while (true)
@@ -458,12 +469,8 @@ namespace ZR.AiMcp
                 var code = error.TryGetProperty("code", out var codeElement) && codeElement.TryGetInt32(out var parsed)
                     ? parsed
                     : 0;
-                var message = error.TryGetProperty("message", out var messageElement) && messageElement.ValueKind == JsonValueKind.String
-                    ? messageElement.GetString()
-                    : null;
-
-                Logger.Warn($"MCP JSON-RPC 错误 server={_server.Id} code={code} message={AiHelper.Truncate(message, 300)}");
-                throw new McpException($"MCP JSON-RPC 错误 code={code} message={AiHelper.Truncate(message, 500)}",
+                Logger.Warn($"MCP JSON-RPC 错误 server={_server.Id} code={code}");
+                throw new McpException($"MCP JSON-RPC 错误 code={code}",
                     code == -32601
                         ? "MCP 服务不支持该操作（方法不存在），请检查服务端配置。"
                         : "MCP 服务返回错误，请稍后重试或联系管理员。",
@@ -578,21 +585,13 @@ namespace ZR.AiMcp
             return "[资源内容]";
         }
 
-        /// <summary>读响应体并吞掉读取期取消（超时已在上层分类），返回空串而非抛异常。</summary>
+        /// <summary>有界读取响应，读取失败和取消由调用方处理。</summary>
         private static async Task<string> SafeReadAsync(HttpResponseMessage response, CancellationToken cancellationToken)
         {
-            try
-            {
-                return await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                return string.Empty;
-            }
-            catch (Exception)
-            {
-                return string.Empty;
-            }
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            using var bounded = new McpBoundedStream(stream, MaxResponseBytes);
+            using var reader = new StreamReader(bounded, Encoding.UTF8);
+            return await reader.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
         }
 
         /// <summary>HTTP 状态码 → 面向模型的中文提示（不暴露上游细节与地址）。</summary>
@@ -620,6 +619,7 @@ namespace ZR.AiMcp
         public void Dispose()
         {
             _initLock.Dispose();
+            _recoveryLock.Dispose();
         }
     }
 }
