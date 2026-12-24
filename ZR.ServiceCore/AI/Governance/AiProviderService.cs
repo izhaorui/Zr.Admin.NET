@@ -178,7 +178,6 @@ namespace ZR.ServiceCore.AI.Governance
                     .ExecuteCommand();
             }
 
-            AiProviderStore.Invalidate();
             Logger.Info($"AI 渠道已保存 id={entity.Id} provider={provider} name={name} env={environment} status={entity.Status} priority={entity.Priority} version={entity.Version} operator={operatorName}");
             return entity.Id;
         }
@@ -193,7 +192,6 @@ namespace ZR.ServiceCore.AI.Governance
             }
 
             var affected = Context.Deleteable<AiProvider>().Where(x => x.Id == id).ExecuteCommand();
-            AiProviderStore.Invalidate();
             Logger.Info($"AI 渠道已删除 id={id} provider={entity.Provider} name={entity.Name} operator={App.HttpContext?.GetName()}");
             return affected;
         }
@@ -211,7 +209,6 @@ namespace ZR.ServiceCore.AI.Governance
             var affected = Context.Updateable(entity)
                 .UpdateColumns(x => new { x.Status, x.Version, x.Update_by, x.Update_time })
                 .ExecuteCommand();
-            AiProviderStore.Invalidate();
             Logger.Info($"AI 渠道状态变更 id={id} name={entity.Name} status={entity.Status} operator={entity.Update_by}");
             return affected;
         }

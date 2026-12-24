@@ -256,20 +256,15 @@ namespace ZR.ServiceCore.AI.Governance
                 row.Update_time = now;
             }
 
-            AiConfigStore.Invalidate();
             Logger.Info($"AI 配置已保存 section={section} env={environment} version={row.Version} operator={operatorName} changes={changeSummary} remark={input.Remark} encrypted={protectedJson.StartsWith("enc:v1:", StringComparison.Ordinal)}");
             return row.Id;
         }
 
-        /// <summary>
-        /// 手动清理本进程的 AI 配置缓存（配置表被直接改库、或多实例滚动发布后使用）。
-        /// 多实例部署下各实例仍是各自 60 秒 TTL，本接口只影响当前进程。
-        /// </summary>
+        /// <summary>兼容原刷新接口；重新解析当前配置和渠道。</summary>
         public int RefreshCache()
         {
-            AiConfigStore.Invalidate();
-            AiProviderStore.Invalidate();
-            Logger.Info($"AI 配置缓存已手动刷新 env={AiConfigStore.ResolveEnvironment()} operator={App.HttpContext?.GetName()}");
+            var resolution = AiOptionsResolver.Resolve();
+            Logger.Info($"AI 配置已重新解析 env={resolution.Environment} source={resolution.Source} channels={resolution.ProviderSource} warnings={resolution.Warnings.Count} operator={App.HttpContext?.GetName()}");
             return 1;
         }
 
@@ -288,7 +283,6 @@ namespace ZR.ServiceCore.AI.Governance
                 if (row == null)
                 {
                     Logger.Info($"AI 配置无需回退：库中无生效配置 section={section} env={environment}");
-                    AiConfigStore.Invalidate();
                     return 0;
                 }
 
@@ -307,7 +301,6 @@ namespace ZR.ServiceCore.AI.Governance
                 throw new CustomException("AI 配置表不存在或不可用，无法回退文件配置");
             }
 
-            AiConfigStore.Invalidate();
             Logger.Info($"AI 配置已回退文件默认值 section={section} env={environment} affected={affected} operator={App.HttpContext?.GetName()}");
             return affected;
         }

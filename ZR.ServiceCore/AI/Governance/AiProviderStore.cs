@@ -1,6 +1,5 @@
 using Infrastructure;
 using Infrastructure.Attribute;
-using System.Collections.Concurrent;
 using ZR.Infrastructure.AI;
 using ZR.Model.AI;
 // ServiceCore 全局引入了 Newtonsoft.Json，这里显式指向 System.Text.Json
@@ -16,26 +15,16 @@ namespace ZR.ServiceCore.AI.Governance
     /// Priority 降序 → Sort 升序 → Weight 降序 → Id 升序 排好，
     /// 调用方按列表顺序取用，首条即当前生效渠道，其后的同厂商渠道用于失败换 Key。
     /// </para>
-    /// <para>
-    /// 60 秒进程内缓存：AI 每次请求都会取渠道，裸查库会成为热点；保存后由 <see cref="Invalidate"/> 立即失效。
-    /// 表未建或库不可用时返回空集合，调用方回退文件里的 Providers。
-    /// </para>
+    /// <para>每次解析从数据库读取，以便多实例在提交后使用最新渠道。</para>
     /// </summary>
     [AppService(ServiceType = typeof(IAiProviderStore), ServiceLifetime = LifeTime.Transient)]
     public class AiProviderStore : BaseService<AiProvider>, IAiProviderStore
     {
-        private static readonly ConcurrentDictionary<string, (IReadOnlyList<AiProviderSnapshot> Items, DateTime ExpireAt)> Cache = new();
-        private static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(60);
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
 
         public IReadOnlyList<AiProviderSnapshot> GetEnabledProviders()
         {
             var environment = ResolveEnvironment();
-            if (Cache.TryGetValue(environment, out var cached) && cached.ExpireAt > DateTime.Now)
-            {
-                return cached.Items;
-            }
-
             IReadOnlyList<AiProviderSnapshot> items;
             try
             {
@@ -54,15 +43,17 @@ namespace ZR.ServiceCore.AI.Governance
                     // 不按 Provider 去重：同一厂商的多行（生产 Key / 备用 Key）全部保留，
                     // 顺序即候选顺序，首条为当前生效渠道，其余供失败换 Key 使用。
                     .ToList();
+                if (rows.Count > 0 && items.Count == 0)
+                {
+                    throw new InvalidOperationException("当前环境的启用渠道均不可用");
+                }
             }
             catch (Exception ex)
             {
-                // 表未建/库抖动：不写缓存，下次请求重试；调用方回退文件配置
-                Logger.Warn(ex, $"读取 AI 渠道失败，本次回退文件 Providers env={environment}");
-                return Array.Empty<AiProviderSnapshot>();
+                Logger.Warn(ex, $"读取 AI 渠道失败 env={environment}");
+                throw;
             }
 
-            Cache[environment] = (items, DateTime.Now.Add(CacheTtl));
             return items;
         }
 
@@ -115,8 +106,5 @@ namespace ZR.ServiceCore.AI.Governance
         /// <summary>当前进程环境名（未初始化宿主时按 Production，与 ASP.NET Core 默认一致）。</summary>
         public static string ResolveEnvironment()
             => InternalApp.WebHostEnvironment?.EnvironmentName ?? "Production";
-
-        /// <summary>清空本进程缓存（保存/删除/启停渠道后调用）。</summary>
-        public static void Invalidate() => Cache.Clear();
     }
 }

@@ -6,8 +6,8 @@ namespace ZR.ServiceCore.AI.IService
     /// <summary>
     /// AI 模型渠道管理：一行一个渠道，支持启停、优先级、连通性测试。
     /// <para>
-    /// 渠道是运行期唯一真相（优先于 ai_config / ai.json 里的 Providers），
-    /// 保存/删除后清空本进程缓存，多实例通过 60 秒 TTL 收敛。
+    /// 启用的渠道优先于 ai_config / ai.json 里的 Providers，
+    /// 每次配置解析时读取数据库，多实例可在提交后读取最新值。
     /// </para>
     /// </summary>
     public interface IAiProviderService

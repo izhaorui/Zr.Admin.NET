@@ -8,7 +8,7 @@ namespace ZR.Admin.WebApi.Controllers.AI
     /// AI 模型渠道管理（平台级）：一行一个渠道，支持启停、优先级与连通性测试。
     /// <para>
     /// 权限复用 AI 治理的 list/query/add/edit/remove/health，不新增权限码；
-    /// 渠道是运行期唯一真相，保存后清缓存，多实例最多 60 秒收敛。
+    /// 渠道在每次配置解析时读取，多实例可在提交后读取最新值。
     /// </para>
     /// </summary>
     [Route("aiProvider")]

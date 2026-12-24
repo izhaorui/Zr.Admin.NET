@@ -42,7 +42,7 @@ namespace ZR.Infrastructure.AI
 
         /// <summary>
         /// 取当前生效的 AI 配置：全局参数取数据库（按来源策略）否则回退文件；
-        /// 渠道（Providers）优先取 ai_provider 表，库中无渠道时沿用文件里的 Providers。
+        /// 渠道（Providers）优先取 ai_provider 表，库中无渠道时沿用全局配置里的 Providers。
         /// <para>只关心取值用本方法；排查“到底读了哪一层”请用 <see cref="Resolve"/>。</para>
         /// </summary>
         public static AiOptions Get() => Resolve().Options;
@@ -57,8 +57,8 @@ namespace ZR.Infrastructure.AI
         /// <remarks>
         /// 权威来源约定（与文档「配置来源与优先级」一致）：
         /// <list type="bullet">
-        /// <item>全局参数：<c>ai_config</c> 是权威来源，<c>ai.json</c> 只作首次部署种子与库不可用时的兜底；</item>
-        /// <item>模型渠道：<c>ai_provider</c> 是唯一权威来源，库中无渠道时才回退文件 <c>Providers</c>；</item>
+        /// <item>全局参数：<c>ai_config</c> 是权威来源，<c>ai.json</c> 在无配置或宽松模式读取失败时兜底；</item>
+        /// <item>模型渠道：<c>ai_provider</c> 优先，库中无渠道时沿用全局配置中的 <c>Providers</c>；</item>
         /// <item><c>appsettings</c>/环境变量只提供 <c>AiConfig:Source</c> 与 <c>PromptDir</c>，不承载模型密钥。</item>
         /// </list>
         /// </remarks>
@@ -71,7 +71,9 @@ namespace ZR.Infrastructure.AI
 
             var fromDatabase = TryGetFromDatabase(out var sourceDescription, warnings);
             var options = fromDatabase ?? GetFromFile();
+            var warningCountBeforeProviders = warnings.Count;
             var providerFromDatabase = ApplyDatabaseProviders(options, warnings);
+            var providerReadFailed = warnings.Count > warningCountBeforeProviders && !providerFromDatabase;
 
             if (!databaseEnabled && string.Equals(source, "auto", StringComparison.Ordinal))
             {
@@ -81,9 +83,9 @@ namespace ZR.Infrastructure.AI
             {
                 warnings.Add($"配置源={source} 已启用数据库，但库中无 {SectionName} 段配置，本次整份使用 ai.json 兜底；建议在后台保存一次以固化为权威配置。");
             }
-            if (databaseEnabled && !providerFromDatabase)
+            if (databaseEnabled && !providerFromDatabase && !providerReadFailed)
             {
-                warnings.Add("ai_provider 中当前环境没有启用的渠道，本次使用 ai.json 的 Providers；线上请在后台「AI 治理 → 模型渠道」维护。");
+                warnings.Add("ai_provider 中当前环境没有启用的渠道，本次沿用全局配置中的 Providers；线上请在后台「AI 治理 → 模型渠道」维护。");
             }
 
             var resolution = new AiOptionsResolution
@@ -94,7 +96,7 @@ namespace ZR.Infrastructure.AI
                 DatabaseEnabled = databaseEnabled,
                 GlobalFromDatabase = fromDatabase != null,
                 GlobalSource = fromDatabase != null ? "ai_config" : "ai.json",
-                ProviderSource = providerFromDatabase ? "ai_provider" : "ai.json",
+                ProviderSource = providerFromDatabase ? "ai_provider" : fromDatabase != null ? "ai_config" : "ai.json",
                 ProviderCount = options?.Providers?.Count ?? 0,
                 ActiveProviderName = options?.Providers?
                     .FirstOrDefault(x => string.Equals(x?.Provider, options.Provider, StringComparison.OrdinalIgnoreCase))?.Label,
@@ -150,20 +152,27 @@ namespace ZR.Infrastructure.AI
         /// <returns>true 表示 Providers 来自 ai_provider；false 表示沿用文件或未启用数据库。</returns>
         private static bool ApplyDatabaseProviders(AiOptions options, List<string> warnings)
         {
-            if (options == null || !IsDatabaseEnabled(out _)) return false;
+            if (options == null || !IsDatabaseEnabled(out var source)) return false;
 
             IReadOnlyList<AiProviderSnapshot> snapshots;
             try
             {
-                snapshots = App.GetService<IAiProviderStore>()?.GetEnabledProviders();
+                var store = App.GetService<IAiProviderStore>()
+                    ?? throw new InvalidOperationException("AI 渠道存储未注册");
+                snapshots = store.GetEnabledProviders()
+                    ?? throw new InvalidOperationException("AI 渠道存储返回了无效结果");
             }
             catch (Exception ex)
             {
-                Logger.LogDebug(ex, "AI 渠道存储未就绪，沿用文件中的 Providers");
-                warnings?.Add("AI 渠道存储未就绪（容器未初始化或 AI 模块未加载），沿用 ai.json 的 Providers。");
+                Logger.LogWarning(ex, $"读取 AI 渠道失败 source={source}");
+                if (string.Equals(source, "db", StringComparison.Ordinal))
+                {
+                    throw ReadFailed(source, "读取 AI 渠道失败，请检查数据库连接和渠道密钥");
+                }
+                warnings?.Add("读取 AI 渠道失败，本次沿用全局配置中的 Providers；请检查数据库连接和渠道密钥。");
                 return false;
             }
-            if (snapshots == null || snapshots.Count == 0)
+            if (snapshots.Count == 0)
             {
                 return false;
             }
@@ -403,7 +412,7 @@ namespace ZR.Infrastructure.AI
         /// <summary>全局参数权威来源：ai_config / ai.json。</summary>
         public string GlobalSource { get; init; }
 
-        /// <summary>渠道权威来源：ai_provider / ai.json。</summary>
+        /// <summary>渠道配置来源：ai_provider / ai_config / ai.json。</summary>
         public string ProviderSource { get; init; }
 
         /// <summary>生效渠道数量。</summary>

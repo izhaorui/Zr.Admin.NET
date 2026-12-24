@@ -9,13 +9,13 @@ namespace ZR.Infrastructure.AI
     /// 同一 Provider 出现多行时<b>全部返回</b>，首条为实际生效渠道，其余为备用（失败换 Key）。
     /// </para>
     /// <para>
-    /// 返回空集合表示“库中没有渠道配置”，调用方回退到配置文件里的 Providers，
-    /// 保证开源用户不建表也能启动。
+    /// 返回空集合表示当前环境没有启用的渠道，调用方沿用全局配置中的 Providers；
+    /// 读取失败抛出异常，由配置源策略决定是否回退。
     /// </para>
     /// </summary>
     public interface IAiProviderStore
     {
-        /// <summary>当前环境的可用渠道（优先级降序、Sort 升序，同厂商多行按顺序全部保留）。无配置返回空集合。</summary>
+        /// <summary>当前环境的可用渠道（优先级降序、Sort 升序，同厂商多行按顺序全部保留）。无配置返回空集合；读取失败抛出异常。</summary>
         IReadOnlyList<AiProviderSnapshot> GetEnabledProviders();
     }
 

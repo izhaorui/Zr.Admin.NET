@@ -183,8 +183,7 @@ namespace ZR.Admin.WebApi.Controllers.AI
             => SUCCESS(new { affected = _configService.Reset(section) });
 
         /// <summary>
-        /// 手动清理本进程的 AI 配置缓存（直接改库、或多实例发布后使用）。
-        /// 多实例部署下其它实例仍按 60 秒 TTL 自然过期。
+        /// 兼容原配置刷新接口，重新解析当前配置；数据库模式下每次解析都读取数据库。
         /// </summary>
         [HttpPost("config/refresh")]
         [ActionPermissionFilter(Permission = "ai:governance:edit")]
