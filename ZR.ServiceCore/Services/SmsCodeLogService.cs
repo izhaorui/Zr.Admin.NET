@@ -43,23 +43,22 @@ namespace ZR.ServiceCore.Services
                 .Where(predicate.ToExpression())
                 .ToPage<SmsCodeLog, SmsCodeLogDto>(parm);
 
-            return response;
-        }
-
-
-        /// <summary>
-        /// 获取详情
-        /// </summary>
-        /// <param name="Id"></param>
-        /// <returns></returns>
-        public SmsCodeLog GetInfo(long Id)
-        {
-            var response = Queryable()
-                .Where(x => x.Id == Id)
-                .First();
+            // 验证码与内容里的明文一律遮蔽；手机号、IP 需具备对应敏感权限才能看原文
+            response.Result.MaskField(App.HttpContext.HasSensitivePerm("p:vrp"), it => it.PhoneNum, (it, v) => it.PhoneNum = v, MaskUtil.MaskPhone);
+            response.Result.MaskField(App.HttpContext.HasSensitivePerm("p:vip"), it => it.UserIP, (it, v) => it.UserIP = v, MaskUtil.MaskIp);
+            foreach (var item in response.Result)
+            {
+                if (string.IsNullOrEmpty(item.SmsCode)) continue;
+                if (!string.IsNullOrEmpty(item.SmsContent))
+                {
+                    item.SmsContent = item.SmsContent.Replace(item.SmsCode, "******");
+                }
+                item.SmsCode = "******";
+            }
 
             return response;
         }
+
 
         /// <summary>
         /// 添加短信验证码记录

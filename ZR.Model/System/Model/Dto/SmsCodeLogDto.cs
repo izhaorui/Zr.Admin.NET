@@ -33,8 +33,7 @@ namespace ZR.Model.Dto
 
         [ExcelColumn(Name = "手机号")]
         [ExcelColumnName("手机号")]
-        [JsonConverter(typeof(ValueToStringConverter))]
-        public long? PhoneNum { get; set; }
+        public string PhoneNum { get; set; }
 
         [ExcelColumn(Name = "短信内容")]
         [ExcelColumnName("短信内容")]

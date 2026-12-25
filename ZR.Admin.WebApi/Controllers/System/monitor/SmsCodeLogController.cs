@@ -50,25 +50,5 @@ namespace ZR.Admin.WebApi.Controllers.System.monitor
 
             return ToResponse(response);
         }
-
-        /// <summary>
-        /// 导出短信验证码记录
-        /// </summary>
-        /// <returns></returns>
-        [Log(Title = "短信验证码记录", BusinessType = BusinessType.EXPORT, IsSaveResponseData = false)]
-        [HttpGet("export")]
-        [ActionPermissionFilter(Permission = "smscodelog:export")]
-        public IActionResult Export([FromQuery] SmscodeLogQueryDto parm)
-        {
-            parm.PageNum = 1;
-            parm.PageSize = 100000;
-            var list = _SmscodeLogService.GetList(parm).Result;
-            if (list == null || list.Count <= 0)
-            {
-                return ToResponse(ResultCode.FAIL, "没有要导出的数据");
-            }
-            var result = ExportExcelMini(list, "短信验证码记录", "短信验证码记录");
-            return ExportExcel(result.Item2, result.Item1);
-        }
     }
 }

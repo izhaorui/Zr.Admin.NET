@@ -12,8 +12,6 @@ namespace ZR.ServiceCore.Services
     {
         PagedInfo<SmsCodeLogDto> GetList(SmscodeLogQueryDto parm);
 
-        SmsCodeLog GetInfo(long Id);
-
         SmsCodeLog AddSmscodeLog(SmsCodeLog parm);
 
         /// <summary>
