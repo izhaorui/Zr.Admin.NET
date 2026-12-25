@@ -95,7 +95,7 @@ namespace ZR.ServiceCore.SqlSugar
 
         public static void InitSeedData(IWebHostEnvironment environment)
         {
-            var path = Path.Combine(environment.WebRootPath, "data.xlsx");
+            var path = Path.Combine(environment.WebRootPath, "seed.xlsx");
             if (!File.Exists(path))
             {
                 Log.WriteLine(ConsoleColor.Yellow, $"[种子数据] 未找到 {path}，跳过自动初始化");

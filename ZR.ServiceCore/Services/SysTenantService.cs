@@ -1502,7 +1502,7 @@ namespace ZR.ServiceCore.Services
                 return "WebRootPath 不可用，无法读取种子文件";
             }
 
-            var path = Path.Combine(wwwRoot, "data.xlsx");
+            var path = Path.Combine(wwwRoot, "seed.xlsx");
             if (!File.Exists(path))
             {
                 return $"种子文件不存在: {path}";

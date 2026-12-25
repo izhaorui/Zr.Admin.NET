@@ -319,7 +319,7 @@ namespace ZR.Admin.WebApi.Controllers
         [Log(BusinessType = BusinessType.INSERT, Title = "初始化数据")]
         public IActionResult InitSeedData(bool clean = false)
         {
-            var path = Path.Combine(WebHostEnvironment.WebRootPath, "data.xlsx");
+            var path = Path.Combine(WebHostEnvironment.WebRootPath, "seed.xlsx");
             SeedDataService seedDataService = new();
             var result = seedDataService.InitSeedData(path, clean);
             Console.ForegroundColor = ConsoleColor.Red;
@@ -342,7 +342,7 @@ namespace ZR.Admin.WebApi.Controllers
         [Log(BusinessType = BusinessType.INSERT, Title = "初始化数据")]
         public IActionResult UpdateSeedData()
         {
-            var path = Path.Combine(WebHostEnvironment.WebRootPath, "data.xlsx");
+            var path = Path.Combine(WebHostEnvironment.WebRootPath, "seed.xlsx");
             SeedDataService seedDataService = new();
 
             var sysNotice = MiniExcel.Query<SysNotice>(path, sheetName: "notice").ToList();
