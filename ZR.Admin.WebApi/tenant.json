@@ -19,7 +19,9 @@
       "tool:emailtpl:",
       "tool:email:send",
       "tool:gen",
-      "ai:price:"
+      "ai:price:",
+      "ai:provider:",
+      "ai:config:"
     ]
   }
 }

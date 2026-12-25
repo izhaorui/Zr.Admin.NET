@@ -42,8 +42,8 @@ namespace ZR.ServiceCore.Services
             Icon: "chart");
 
         /// <summary>
-        /// 治理策略与模型价格的按钮权限仍挂在「AI治理」页下：这些权限码被拆分后的多个页面共用，
-        /// 保持父级不变可让既有角色的按钮授权继续生效。
+        /// 治理策略、运行配置与模型价格的按钮权限挂在「AI治理」页下；治理策略和价格权限仍供拆分页共用，
+        /// 运行配置则使用独立的平台级权限前缀。
         /// </summary>
         private static readonly SeedPage AiGovernancePage = new(
             Name: "AI治理",
@@ -58,7 +58,10 @@ namespace ZR.ServiceCore.Services
                 new SeedButton("治理策略新增", "ai:governance:add", OrderNum: 12),
                 new SeedButton("治理策略修改", "ai:governance:edit", OrderNum: 13),
                 new SeedButton("治理策略删除", "ai:governance:remove", OrderNum: 14),
-                new SeedButton("Provider检测", "ai:governance:health", OrderNum: 15),
+                new SeedButton("运行配置检查", "ai:config:health", OrderNum: 18),
+                new SeedButton("运行配置查询", "ai:config:list", OrderNum: 15),
+                new SeedButton("运行配置修改", "ai:config:edit", OrderNum: 16),
+                new SeedButton("运行配置重置", "ai:config:remove", OrderNum: 17),
                 new SeedButton("模型价格查询", "ai:price:list", OrderNum: 20),
                 new SeedButton("模型价格详情", "ai:price:query", OrderNum: 21),
                 new SeedButton("模型价格新增", "ai:price:add", OrderNum: 22),
@@ -97,9 +100,16 @@ namespace ZR.ServiceCore.Services
             Path: "aiProvider",
             Component: "Ai/provider/index",
             RouteName: "AiProvider",
-            Perms: "ai:governance:list",
+            Perms: "ai:provider:list",
             OrderNum: 7,
-            Buttons: [],
+            Buttons:
+            [
+                new SeedButton("渠道查询", "ai:provider:query", OrderNum: 10),
+                new SeedButton("渠道新增", "ai:provider:add", OrderNum: 11),
+                new SeedButton("渠道修改", "ai:provider:edit", OrderNum: 12),
+                new SeedButton("渠道删除", "ai:provider:remove", OrderNum: 13),
+                new SeedButton("渠道检测", "ai:provider:health", OrderNum: 14),
+            ],
             Icon: "server");
 
         private static readonly SeedPage AiKnowledgePage = new(
@@ -254,6 +264,15 @@ namespace ZR.ServiceCore.Services
                     };
                     pageMenu.MenuId = db.Insertable(pageMenu).ExecuteReturnIdentity();
                     inserted++;
+                }
+                else if (p.Component == AiProviderPage.Component && pageMenu.Perms != p.Perms)
+                {
+                    pageMenu.Perms = p.Perms;
+                    pageMenu.Update_by = "system";
+                    pageMenu.Update_time = now;
+                    db.Updateable(pageMenu)
+                        .UpdateColumns(x => new { x.Perms, x.Update_by, x.Update_time })
+                        .ExecuteCommand();
                 }
 
                 foreach (var btn in p.Buttons)

@@ -119,7 +119,10 @@ namespace ZR.ServiceCore.AI.Governance
                 MapPolicy(input, entity);
                 entity.Update_by = App.UserName;
                 entity.Update_time = DateTime.Now;
-                Context.Updateable(entity).ExecuteCommand();
+                if (Update(entity) == 0)
+                {
+                    throw new CustomException("AI 策略不存在或已无权修改");
+                }
                 return entity.Id;
             }
 
@@ -134,7 +137,7 @@ namespace ZR.ServiceCore.AI.Governance
         {
             var entity = FindPolicy(id) ?? throw new CustomException("AI 策略不存在");
             AuthorizePolicy(entity);
-            return Context.Deleteable<AiAccessPolicy>().Where(x => x.Id == id).ExecuteCommand();
+            return Delete(id);
         }
 
         public PagedInfo<AiModelPrice> GetPriceList(AiModelPriceQueryDto query)

@@ -136,7 +136,7 @@ namespace ZR.Admin.WebApi.Controllers.AI
         /// 检查 AI 配置项是否正确。
         /// </summary>
         [HttpGet("config/check")]
-        [ActionPermissionFilter(Permission = "ai:governance:health")]
+        [ActionPermissionFilter(Permission = "ai:config:health,ai:governance:health")]
         public IActionResult ConfigCheck() => SUCCESS(_service.CheckConfiguration());
 
         /// <summary>
@@ -144,14 +144,14 @@ namespace ZR.Admin.WebApi.Controllers.AI
         /// 并返回合并优先级与回退告警，用于排查“本地正常、线上异常”。
         /// </summary>
         [HttpGet("config/effective")]
-        [ActionPermissionFilter(Permission = "ai:governance:health,ai:governance:list")]
+        [ActionPermissionFilter(Permission = "ai:config:list,ai:governance:list,ai:governance:health")]
         public IActionResult ConfigEffective() => SUCCESS(_service.GetConfigDiagnostics());
 
         /// <summary>
         /// 执行 AI 服务健康检查。
         /// </summary>
         [HttpPost("health")]
-        [ActionPermissionFilter(Permission = "ai:governance:health")]
+        [ActionPermissionFilter(Permission = "ai:config:health,ai:governance:health")]
         public async Task<IActionResult> Health() => SUCCESS(await _service.CheckHealthAsync());
 
         /// <summary>
@@ -159,7 +159,7 @@ namespace ZR.Admin.WebApi.Controllers.AI
         /// 同时返回配置源策略、当前环境、数据库覆盖是否生效、版本与修改人。
         /// </summary>
         [HttpGet("config/current")]
-        [ActionPermissionFilter(Permission = "ai:governance:list")]
+        [ActionPermissionFilter(Permission = "ai:config:list,ai:governance:list")]
         public IActionResult ConfigCurrent([FromQuery] string section = "AiOptions")
             => SUCCESS(_configService.GetCurrent(section));
 
@@ -168,7 +168,7 @@ namespace ZR.Admin.WebApi.Controllers.AI
         /// 密钥回显为 ****xxxx 时按"未修改"处理，沿用库中已有值。
         /// </summary>
         [HttpPost("config")]
-        [ActionPermissionFilter(Permission = "ai:governance:edit")]
+        [ActionPermissionFilter(Permission = "ai:config:edit,ai:governance:edit")]
         [Log(Title = "AI运行时配置", BusinessType = BusinessType.UPDATE)]
         public IActionResult SaveConfig([FromBody] AiConfigSaveDto input, [FromQuery] string section = "AiOptions")
             => SUCCESS(new { id = _configService.Save(input, section) });
@@ -177,7 +177,7 @@ namespace ZR.Admin.WebApi.Controllers.AI
         /// 删除库中 AI 配置，回退到 ai.json 默认值（本地/排障用；线上慎用）。
         /// </summary>
         [HttpDelete("config")]
-        [ActionPermissionFilter(Permission = "ai:governance:remove")]
+        [ActionPermissionFilter(Permission = "ai:config:remove,ai:governance:remove")]
         [Log(Title = "AI运行时配置", BusinessType = BusinessType.DELETE)]
         public IActionResult ResetConfig([FromQuery] string section = "AiOptions")
             => SUCCESS(new { affected = _configService.Reset(section) });
@@ -186,7 +186,7 @@ namespace ZR.Admin.WebApi.Controllers.AI
         /// 兼容原配置刷新接口，重新解析当前配置；数据库模式下每次解析都读取数据库。
         /// </summary>
         [HttpPost("config/refresh")]
-        [ActionPermissionFilter(Permission = "ai:governance:edit")]
+        [ActionPermissionFilter(Permission = "ai:config:edit,ai:governance:edit")]
         public IActionResult RefreshConfig()
             => SUCCESS(new { refreshed = _configService.RefreshCache(), at = DateTime.Now });
 
