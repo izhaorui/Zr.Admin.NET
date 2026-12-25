@@ -9,6 +9,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using ZR.CodeGenerator.Model;
 using ZR.Model.System.Generate;
 
@@ -21,6 +22,8 @@ namespace ZR.CodeGenerator
     public class CodeGeneratorTool
     {
         private static readonly string CodeTemplateDir = "CodeGenTemplate";
+        private static readonly Regex GenIdentifierRegex = new(@"^[A-Za-z][A-Za-z0-9_]*$", RegexOptions.Compiled);
+        private static readonly Regex GenNamespaceRegex = new(@"^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)*\.?$", RegexOptions.Compiled);
 
         /// <summary>
         /// 代码生成器入口方法
@@ -28,12 +31,15 @@ namespace ZR.CodeGenerator
         /// <param name="dto"></param>
         public static void Generate(GenerateDto dto)
         {
+            dto.GenCodes = new List<GenCode>();
+            ValidatePathFields(dto.GenTable);
             var genOptions = AppSettings.Get<CodeGen>("codeGen");
             dto.VueParentPath = "Frontend";
             if (!genOptions.VuePath.IsEmpty())
             {
                 dto.VueParentPath = genOptions.VuePath;
             }
+            dto.AppVuePath = "ZRAdminn-app";
             if (genOptions.UniappPath.IsNotEmpty())
             {
                 dto.AppVuePath = genOptions.UniappPath;
@@ -977,5 +983,53 @@ namespace ZR.CodeGenerator
             return deleted ? "1" : "0";
         }
         #endregion
+
+        /// <summary>
+        /// 校验代码生成落盘路径相关字段（模块名、业务名、实体类名、命名空间前缀），
+        /// 防止通过表配置注入路径或非法标识符。
+        /// </summary>
+        public static void ValidatePathFields(GenTable genTable)
+        {
+            if (genTable == null) return;
+
+            ValidateGenIdentifier(genTable.ModuleName, "模块名");
+            ValidateGenIdentifier(genTable.BusinessName, "业务名");
+            ValidateGenIdentifier(genTable.ClassName, "实体类名");
+
+            string baseNameSpace = (genTable.BaseNameSpace ?? string.Empty).Trim();
+            if (baseNameSpace.Length > 0
+                && (baseNameSpace.Length > 100 || !GenNamespaceRegex.IsMatch(baseNameSpace)))
+            {
+                throw new CustomException("命名空间前缀格式不正确，只能包含字母、数字、下划线和点");
+            }
+
+            if (genTable.SubTable != null)
+            {
+                ValidatePathFields(genTable.SubTable);
+            }
+            if (genTable.SubTables != null)
+            {
+                foreach (var subTable in genTable.SubTables)
+                {
+                    if (subTable != null)
+                    {
+                        ValidatePathFields(subTable);
+                    }
+                }
+            }
+        }
+
+        private static void ValidateGenIdentifier(string value, string label)
+        {
+            string text = (value ?? string.Empty).Trim();
+            if (text.Length == 0)
+            {
+                throw new CustomException(label + "不能为空");
+            }
+            if (text.Length > 50 || !GenIdentifierRegex.IsMatch(text))
+            {
+                throw new CustomException(label + "只能由字母、数字、下划线组成，且以字母开头");
+            }
+        }
     }
 }

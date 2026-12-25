@@ -404,11 +404,12 @@ namespace ZR.Admin.WebApi.Controllers
         public IActionResult EditSave([FromBody] GenTableDto genTableDto)
         {
             if (genTableDto == null) throw new CustomException("请求参数错误");
-            if (genTableDto.BusinessName.Equals(genTableDto.ModuleName, StringComparison.OrdinalIgnoreCase))
+            var genTable = genTableDto.Adapt<GenTable>().ToUpdate(HttpContext);
+            CodeGeneratorTool.ValidatePathFields(genTable);
+            if (genTable.BusinessName.Equals(genTable.ModuleName, StringComparison.OrdinalIgnoreCase))
             {
                 return ToResponse(ResultCode.CUSTOM_ERROR, "模块名不能和业务名一样");
             }
-            var genTable = genTableDto.Adapt<GenTable>().ToUpdate(HttpContext);
 
             //将前端额外参数转成字符串存入Options中
             genTable.Options = genTableDto.Params.Adapt<CodeOptions>();
@@ -498,7 +499,7 @@ namespace ZR.Admin.WebApi.Controllers
             dto.DbType = OptionsSetting.CodeGenDbConfig.DbType;
             dto.GenTable = EnsureAndGetGenTable(dto.TableId);
             //生成压缩包
-            string zipReturnFileName = $"ZrAdmin.NET-{dto.GenTable.TableName}-{DateTime.Now:MMddHHmmss}.zip";
+            string zipReturnFileName = $"ZrAdmin.NET-{FileUtil.SanitizeFileName(dto.GenTable.TableName)}-{DateTime.Now:MMddHHmmss}.zip";
 
             //生成代码到指定文件夹
             dto.GenConfig = GetMergedCodeGen();
@@ -525,7 +526,7 @@ namespace ZR.Admin.WebApi.Controllers
                 dto.GenCodePath = (genPath.IsEmpty() || genPath.Equals("/")) ? parentPath : genPath;
 
                 // 安全校验：自定义路径必须位于允许的根目录内，防止路径穿越向服务器任意位置写文件
-                if (!IsSubPathOf(dto.GenCodePath, parentPath))
+                if (!FileUtil.IsPathUnder(parentPath, dto.GenCodePath))
                 {
                     logger.Warn($"代码生成拒绝非法自定义路径：genPath={genPath}，允许根目录={parentPath}，tableId={dto.TableId}");
                     throw new CustomException($"自定义生成路径必须在允许的目录内：{parentPath}");
@@ -539,9 +540,21 @@ namespace ZR.Admin.WebApi.Controllers
 
             //写入文件（根据覆盖策略处理已存在文件）
             var conflictFiles = new List<string>();
+            var allowedRoots = new List<string>
+            {
+                Path.GetFullPath(dto.GenCodePath),
+                Path.GetFullPath(Path.Combine(dto.GenCodePath, dto.VueParentPath ?? string.Empty)),
+                Path.GetFullPath(Path.Combine(dto.GenCodePath, dto.AppVuePath ?? string.Empty))
+            };
             foreach (var item in dto.GenCodes)
             {
-                item.Path = Path.Combine(dto.GenCodePath, item.Path);
+                string fullPath = Path.GetFullPath(Path.Combine(dto.GenCodePath, item.Path ?? string.Empty));
+                if (!allowedRoots.Any(root => FileUtil.IsPathUnder(root, fullPath)))
+                {
+                    logger.Warn($"代码生成拒绝越界文件路径：{item.Path}，生成根目录={dto.GenCodePath}，tableId={dto.TableId}");
+                    throw new CustomException("生成的代码文件路径超出允许的生成目录，已终止写入");
+                }
+                item.Path = fullPath;
                 bool exists = global::System.IO.File.Exists(item.Path);
 
                 if (exists)
@@ -609,23 +622,5 @@ namespace ZR.Admin.WebApi.Controllers
         /// 判断 target 路径是否位于 root 目录内（含等于 root），用于拦截路径穿越。
         /// Windows 下忽略大小写，Unix 下大小写敏感。
         /// </summary>
-        private static bool IsSubPathOf(string target, string root)
-        {
-            if (string.IsNullOrWhiteSpace(target) || string.IsNullOrWhiteSpace(root)) return false;
-            try
-            {
-                var fullTarget = Path.GetFullPath(target);
-                var fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                var comparison = ComputerHelper.IsUnix() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
-                if (!fullTarget.StartsWith(fullRoot, comparison)) return false;
-                return fullTarget.Length == fullRoot.Length
-                    || fullTarget[fullRoot.Length] == Path.DirectorySeparatorChar
-                    || fullTarget[fullRoot.Length] == Path.AltDirectorySeparatorChar;
-            }
-            catch
-            {
-                return false;
-            }
-        }
     }
 }
