@@ -27,6 +27,8 @@ namespace ZR.Admin.WebApi.Controllers.System
         private readonly ISysTenantService sysTenantService;
         private readonly ISysDeptService deptService;
         private readonly ISysTwoFactorService twoFactorService;
+        private readonly ISysLoginLockService loginLockService;
+        private readonly ISysLoginAuditService loginAuditService;
         private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
 
         public SysLoginController(
@@ -40,7 +42,9 @@ namespace ZR.Admin.WebApi.Controllers.System
             ICaptchaProvider captchaProvider,
             ISysTenantService sysTenantService,
             ISysDeptService sysDeptService,
-            ISysTwoFactorService twoFactorService)
+            ISysTwoFactorService twoFactorService,
+            ISysLoginLockService loginLockService,
+            ISysLoginAuditService loginAuditService)
         {
             this.captchaProvider = captchaProvider;
             this.sysMenuService = sysMenuService;
@@ -53,6 +57,8 @@ namespace ZR.Admin.WebApi.Controllers.System
             this.sysTenantService = sysTenantService;
             deptService = sysDeptService;
             this.twoFactorService = twoFactorService;
+            this.loginLockService = loginLockService;
+            this.loginAuditService = loginAuditService;
         }
 
         /// <summary>
@@ -79,7 +85,7 @@ namespace ZR.Admin.WebApi.Controllers.System
                 return ToResponse(ResultCode.CAPTCHA_ERROR, "验证码错误");
             }
 
-            sysLoginService.CheckLockUser(loginBody.Username);
+            loginLockService.CheckLockUser(loginBody.Username);
             string location = HttpContextExtension.GetIpInfo(loginBody.LoginIP);
 
             return ToLoginResponse(sysLoginService.Login(loginBody, location));
@@ -473,7 +479,7 @@ namespace ZR.Admin.WebApi.Controllers.System
             if (string.IsNullOrWhiteSpace(dto.Uuid)) { return ToResponse(ResultCode.CUSTOM_ERROR, "扫码失败"); }
             var name = App.HttpContext.GetName();
 
-            sysLoginService.CheckLockUser(name);
+            loginLockService.CheckLockUser(name);
 
             LoginUser tokenModel = JwtUtil.GetLoginUser(HttpContext);
             if (tokenModel == null)
@@ -591,17 +597,17 @@ namespace ZR.Admin.WebApi.Controllers.System
             loginBody.LoginIP = HttpContextExtension.GetClientUserIp(HttpContext);
 
             // 手机号维度同样受登录锁定约束：锁定期间直接拒绝，不再消耗验证码校验
-            sysLoginService.CheckLockUser(loginBody.PhoneNum);
+            loginLockService.CheckLockUser(loginBody.PhoneNum);
 
             if (!CacheService.ConsumePhoneCode(loginBody.PhoneNum, loginBody.PhoneCode))
             {
                 // 验证码错误计入失败次数，与密码错误共用同一阈值；放在写日志之前，日志落库异常不影响锁定
-                sysLoginService.RecordLoginFailure(loginBody.PhoneNum);
+                loginLockService.RecordLoginFailure(loginBody.PhoneNum);
 
                 // 短信验证码错误同样是登录失败，必须留痕 —— 此前这条路径完全不写登录日志，
                 // 导致"有人拿手机号在刷验证码"在审计里看不到。
                 var failClientInfo = HttpContext.GetClientInfo();
-                sysLoginService.AddLoginInfo(new SysLogininfor
+                loginAuditService.AddLoginInfo(new SysLogininfor
                 {
                     UserName = loginBody.PhoneNum,
                     Ipaddr = loginBody.LoginIP,
@@ -618,7 +624,7 @@ namespace ZR.Admin.WebApi.Controllers.System
             }
             sysTenantService.CheckTenant(loginBody.TenantId);
             var info = sysUserService.GetFirst(f => f.Phonenumber == loginBody.PhoneNum) ?? throw new CustomException(ResultCode.CUSTOM_ERROR, "该手机号不存在", false);
-            sysLoginService.CheckLockUser(info.UserName);
+            loginLockService.CheckLockUser(info.UserName);
             string location = HttpContextExtension.GetIpInfo(loginBody.LoginIP);
 
             // 与账号密码登录共用一个出口，避免手机号登录成为绕过 2FA 的旁路
@@ -646,7 +652,7 @@ namespace ZR.Admin.WebApi.Controllers.System
             var userName = HttpContext.GetName() ?? uid.ToString();
 
             // 手机号维度受登录锁定约束：验证码错误计入失败次数，避免无限次尝试绑定验证码
-            sysLoginService.CheckLockUser(loginBody.PhoneNum);
+            loginLockService.CheckLockUser(loginBody.PhoneNum);
 
             // 发短信时的唯一性检查与实际绑定存在时间差，改绑前必须复核，防止并发下手机号被重复绑定
             if (sysUserService.CheckPhoneBind(loginBody.PhoneNum).Any(x => x != uid))
@@ -656,10 +662,10 @@ namespace ZR.Admin.WebApi.Controllers.System
 
             if (!CacheService.ConsumePhoneCode(loginBody.PhoneNum, loginBody.PhoneCode))
             {
-                sysLoginService.RecordLoginFailure(loginBody.PhoneNum);
+                loginLockService.RecordLoginFailure(loginBody.PhoneNum);
 
                 var failClientInfo = HttpContext.GetClientInfo();
-                sysLoginService.AddLoginInfo(new SysLogininfor
+                loginAuditService.AddLoginInfo(new SysLogininfor
                 {
                     UserName = userName,
                     UserId = uid,
@@ -678,7 +684,7 @@ namespace ZR.Admin.WebApi.Controllers.System
             var result = sysUserService.ChangePhoneNum(uid, loginBody.PhoneNum);
             if (result > 0)
             {
-                sysLoginService.ClearLoginFailure(loginBody.PhoneNum);
+                loginLockService.ClearLoginFailure(loginBody.PhoneNum);
                 logger.Info($"手机号绑定成功：UserId={uid}，PhoneNum={MaskUtil.MaskPhone(loginBody.PhoneNum)}");
             }
             else

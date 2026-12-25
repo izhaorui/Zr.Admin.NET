@@ -37,8 +37,8 @@ namespace ZR.ServiceCore.Services
         private readonly ISysWebAuthnService WebAuthnService;
         private readonly ISysRoleService roleService;
         private readonly ISysPermissionService permissionService;
-        // 登录失败锁定策略（sys.account.*）在主库 sys_config，必须经 ISysConfigService 读取
-        private readonly ISysConfigService sysConfigService;
+        private readonly ISysLoginLockService loginLockService;
+        private readonly ISysLoginAuditService loginAuditService;
 
         public SysLoginService(
             ISysUserService sysUserService, 
@@ -49,7 +49,8 @@ namespace ZR.ServiceCore.Services
             ISysWebAuthnService webAuthnService,
             ISysRoleService roleService,
             ISysPermissionService permissionService,
-            ISysConfigService sysConfigService)
+            ISysLoginLockService loginLockService,
+            ISysLoginAuditService loginAuditService)
         {
             SysUserService = sysUserService;
             this.sysUserMsgService = sysUserMsgService;
@@ -59,7 +60,8 @@ namespace ZR.ServiceCore.Services
             WebAuthnService = webAuthnService;
             this.roleService = roleService;
             this.permissionService = permissionService;
-            this.sysConfigService = sysConfigService;
+            this.loginLockService = loginLockService;
+            this.loginAuditService = loginAuditService;
         }
 
         /// <summary>双因子配置（与 <see cref="SysTwoFactorService"/> 同一节点，避免各处重复 Bind）</summary>
@@ -103,12 +105,12 @@ namespace ZR.ServiceCore.Services
                 logininfor.Msg = _localizer["login_pwd_error"].Value;
                 // 凭据错误计入失败次数，达到阈值即锁定（此前只读不写，锁定永远不会生效）。
                 // 放在写日志之前：日志落库异常不应导致锁定失效。
-                RecordLoginFailure(loginBody.Username);
-                AddLoginInfo(logininfor, loginBody.TenantId);
+                loginLockService.RecordLoginFailure(loginBody.Username);
+                loginAuditService.AddLoginInfo(logininfor, loginBody.TenantId);
                 throw new CustomException(ResultCode.LOGIN_ERROR, logininfor.Msg, false);
             }
             // 密码已校验通过：清空历史失败次数，避免"错几次后成功登录"仍被后续误锁
-            ClearLoginFailure(user.UserName);
+            loginLockService.ClearLoginFailure(user.UserName);
             if (PasswordHasher.NeedsUpgrade(user.Password))
             {
                 SysUserService.UpgradePasswordHash(user.UserId, loginBody.Password);
@@ -117,7 +119,7 @@ namespace ZR.ServiceCore.Services
             if (user.Status == 1)
             {
                 logininfor.Msg = _localizer["login_user_disabled"].Value;//該用戶已禁用
-                AddLoginInfo(logininfor, loginBody.TenantId);
+                loginAuditService.AddLoginInfo(logininfor, loginBody.TenantId);
                 throw new CustomException(ResultCode.LOGIN_ERROR, logininfor.Msg, false);
             }
 
@@ -142,7 +144,7 @@ namespace ZR.ServiceCore.Services
 
             logininfor.Status = LoginAuditSuccess;
             logininfor.Msg = _localizer["login_success"].Value;
-            AddLoginInfo(logininfor, loginBody.TenantId);
+            loginAuditService.AddLoginInfo(logininfor, loginBody.TenantId);
             SysUserService.UpdateLoginInfo(loginBody.LoginIP, user.UserId);
 
             // 与既有口径一致：异地提醒用本次登录**之前**的 IP 判断（取的是上面这份内存实体）
@@ -160,15 +162,14 @@ namespace ZR.ServiceCore.Services
             var logininfor = new SysLogininfor
             {
                 LoginLocation = location,
-                AuthType = LoginAuthType.SmsCode
+                AuthType = LoginAuthType.SmsCode,
+                UserName = user.UserName,
+                UserId = user.UserId,
+                Status = LoginAuditFailed,
+                LoginTime = DateTime.Now,
+                Ipaddr = loginBody.LoginIP,
+                ClientId = loginBody.ClientId
             };
-
-            logininfor.UserName = user.UserName;
-            logininfor.UserId = user.UserId;
-            logininfor.Status = LoginAuditFailed;
-            logininfor.LoginTime = DateTime.Now;
-            logininfor.Ipaddr = loginBody.LoginIP;
-            logininfor.ClientId = loginBody.ClientId;
 
             ClientInfo clientInfo = httpContextAccessor.HttpContext.GetClientInfo();
             logininfor.Browser = clientInfo.ToString();
@@ -177,12 +178,12 @@ namespace ZR.ServiceCore.Services
             if (user.Status == 1)
             {
                 logininfor.Msg = _localizer["login_user_disabled"].Value;
-                AddLoginInfo(logininfor, loginBody.TenantId);
+                loginAuditService.AddLoginInfo(logininfor, loginBody.TenantId);
                 throw new CustomException(ResultCode.LOGIN_ERROR, logininfor.Msg, false);
             }
 
             // 短信验证码已校验通过，清空该账号的历史失败次数
-            ClearLoginFailure(user.UserName);
+            loginLockService.ClearLoginFailure(user.UserName);
 
             // 回查实体：短信码校验与用户查询之间可能被改过状态，按库里最新值判定
             var entity = Context.Queryable<SysUser>().Where(it => it.UserId == user.UserId).First();
@@ -202,7 +203,7 @@ namespace ZR.ServiceCore.Services
 
             logininfor.Status = LoginAuditSuccess;
             logininfor.Msg = _localizer["login_success"].Value;
-            AddLoginInfo(logininfor, loginBody.TenantId);
+            loginAuditService.AddLoginInfo(logininfor, loginBody.TenantId);
             SysUserService.UpdateLoginInfo(loginBody.LoginIP, user.UserId);
 
             return SignIn(user, loginBody.TenantId, loginBody.ClientId, deviceTokenHash, loginBody.LoginIP);
@@ -254,7 +255,7 @@ namespace ZR.ServiceCore.Services
             catch (Exception)
             {
                 // 2FA 环节的失败是重要安全信号，必须与普通登录失败一样落库留痕后再抛出
-                AddLoginInfo(logininfor, payload.TenantId);
+                loginAuditService.AddLoginInfo(logininfor, payload.TenantId);
                 // 票据生命周期："验证成功"或"达到失败上限"后失效，其余失败归还、可在剩余 TTL 内重试。
                 // 归还按绝对过期时间计剩余，重试不刷新生命周期。
                 if (!CacheService.IsTwoFactorLocked(payload.UserId))
@@ -369,7 +370,7 @@ namespace ZR.ServiceCore.Services
             catch (Exception)
             {
                 // 与 TOTP 同口径：2FA 环节失败是重要安全信号，必须落库留痕后再抛出
-                AddLoginInfo(logininfor, payload.TenantId);
+                loginAuditService.AddLoginInfo(logininfor, payload.TenantId);
                 throw;
             }
 
@@ -421,7 +422,7 @@ namespace ZR.ServiceCore.Services
 
             logininfor.Status = LoginAuditSuccess;
             logininfor.Msg = _localizer["login_success"].Value;
-            AddLoginInfo(logininfor, payload.TenantId);
+            loginAuditService.AddLoginInfo(logininfor, payload.TenantId);
             SysUserService.UpdateLoginInfo(payload.LoginIP, user.UserId);
 
             // 本次登记哪台设备由第一步票据绑定的凭据哈希决定，第二步不允许替换设备：
@@ -538,298 +539,41 @@ namespace ZR.ServiceCore.Services
             };
         }
 
-        /// <summary>
-        /// 查询登录日志
-        /// </summary>
-        /// <param name="logininfoDto"></param>
-        /// <returns></returns>
+        /// <summary>兼容入口，实际由登录审计服务实现。</summary>
         public PagedInfo<SysLogininfor> GetLoginLog(SysLogininfoQueryDto logininfoDto)
-        {
-            var db = ResolveTenantDb();
-            var exp = Expressionable.Create<SysLogininfor>();
+            => loginAuditService.GetLoginLog(logininfoDto);
 
-            exp.AndIF(logininfoDto.BeginTime == null, it => it.LoginTime >= DateTime.Now.ToShortDateString().ParseToDateTime());
-            exp.AndIF(logininfoDto.BeginTime != null, it => it.LoginTime >= logininfoDto.BeginTime && it.LoginTime <= logininfoDto.EndTime);
-            exp.AndIF(logininfoDto.UserId != null, it => it.UserId == logininfoDto.UserId);
-            exp.AndIF(logininfoDto.Status.IfNotEmpty(), f => f.Status == logininfoDto.Status);
-            exp.AndIF(logininfoDto.Ipaddr.IfNotEmpty(), f => f.Ipaddr == logininfoDto.Ipaddr);
-            exp.AndIF(logininfoDto.UserName.IfNotEmpty(), f => f.UserName.Contains(logininfoDto.UserName));
-            // 第三方登录落库为 "oauth:渠道"，前端筛选项只传大类 oauth，故走前缀匹配；
-            // 其余凭据是固定码，仍按等值查
-            exp.AndIF(logininfoDto.AuthType == LoginAuthType.OAuth, f => f.AuthType.StartsWith(LoginAuthType.OAuth));
-            exp.AndIF(logininfoDto.AuthType.IfNotEmpty() && logininfoDto.AuthType != LoginAuthType.OAuth,
-                f => f.AuthType == logininfoDto.AuthType);
-            exp.AndIF(logininfoDto.TwoFactorType.IfNotEmpty(), f => f.TwoFactorType == logininfoDto.TwoFactorType);
-
-            var query = db.Queryable<SysLogininfor>().ApplyScope().Where(exp.ToExpression())
-                .OrderBy(it => it.InfoId, OrderByType.Desc);
-
-            var list = query.ToPage(logininfoDto);
-            list.Result.MaskField(
-                HttpContextExtension.HasSensitivePerm(App.HttpContext, SensitivePerms.ViewRealIP),
-                it => it.Ipaddr, (it, v) => it.Ipaddr = v, MaskUtil.MaskIp);
-            // 设备指纹是可复用的设备标识，日志输出一律脱敏：登录日志对管理员/导出渠道可见，
-            // 明文外泄等于把"已登记设备标识"拱手送人
-            list.Result.MaskField(false, it => it.ClientId, (it, v) => it.ClientId = v, MaskUtil.MaskDeviceId);
-            return list;
-        }
-
-        /// <summary>
-        /// 记录登录日志
-        /// </summary>
-        /// <param name="sysLogininfor"></param>
-        /// <param name="tenantId">租户ID，多租户模式下写入对应租户库</param>
-        /// <returns></returns>
+        /// <summary>兼容入口，实际由登录审计服务实现。</summary>
         public void AddLoginInfo(SysLogininfor sysLogininfor, string tenantId = null)
-        {
-            var db = ResolveTenantDb(tenantId);
-            db.Insertable(sysLogininfor).ExecuteCommand();
-        }
+            => loginAuditService.AddLoginInfo(sysLogininfor, tenantId);
 
-        /// <summary>
-        /// 清空登录日志。
-        /// <para>
-        /// 清空前先按日期备份为 <c>sys_logininfor_yyyyMMdd</c>，与操作日志 <c>CleanOperLog</c> 同一口径。
-        /// 等保 2.0 安全审计要求"审计记录应受到保护、定期备份，避免受到未预期的删除、修改或覆盖"，
-        /// 直接 TRUNCATE 会让日志永久消失，测评时属于不符合项。
-        /// </para>
-        /// </summary>
+        /// <summary>兼容入口，实际由登录审计服务实现。</summary>
         public void TruncateLogininfo()
-        {
-            var newTableName = $"sys_logininfor_{DateTime.Now:yyyyMMdd}";
-            if (Queryable().Any() && !Context.DbMaintenance.IsAnyTable(newTableName))
-            {
-                Context.DbMaintenance.BackupTable("sys_logininfor", newTableName);
-            }
+            => loginAuditService.TruncateLogininfo();
 
-            Truncate();
-        }
-
-        /// <summary>
-        /// 删除登录日志
-        /// </summary>
-        /// <param name="ids"></param>
-        /// <returns></returns>
+        /// <summary>兼容入口，实际由登录审计服务实现。</summary>
         public int DeleteLogininforByIds(long[] ids)
-        {
-            return Delete(ids);
-        }
+            => loginAuditService.DeleteLogininforByIds(ids);
 
+        /// <summary>兼容入口，实际由登录锁定服务实现。</summary>
         public void CheckLockUser(string userName)
-        {
-            var key = NormalizeLoginKey(userName);
-            if (key.Length == 0) return;
+            => loginLockService.CheckLockUser(userName);
 
-            long lockTimeStamp;
-            try
-            {
-                lockTimeStamp = CacheService.GetLockUser(key);
-            }
-            catch (Exception ex)
-            {
-                // 锁定是辅助安全措施，缓存不可用时不能反过来阻断全部登录
-                logger.Warn(ex, $"读取账号锁定状态失败，本次跳过锁定校验：Key={key}");
-                return;
-            }
-
-            if (lockTimeStamp <= 0) return;
-
-            var lockTime = DateTimeHelper.ToLocalTimeDateBySeconds(lockTimeStamp);
-            var ts = lockTime - DateTime.Now;
-            if (ts.TotalSeconds <= 0) return;
-
-            var minutes = (int)Math.Round(ts.TotalMinutes, 0);
-            // 锁定提醒限频：同一账号 60 分钟内只发一次，否则攻击者持续尝试会把系统消息刷爆
-            try
-            {
-                if (minutes > 0 && CacheService.TryMarkLoginLockAlert(key, Math.Max(minutes, 60)))
-                {
-                    NotifyUserLocked(key, minutes);
-                }
-            }
-            catch (Exception ex)
-            {
-                logger.Warn(ex, $"账号锁定提醒发送失败：Key={key}");
-            }
-            throw new CustomException(ResultCode.LOGIN_ERROR, $"你的账号已被锁,剩余{minutes}分钟");
-        }
-
-        /// <summary>
-        /// 记录一次登录失败：失败次数达到阈值即锁定账号。
-        ///
-        /// 只由"凭据错误"触发（密码错、短信验证码错）；已禁用、租户停用等业务拒绝不计入，
-        /// 避免正常被禁用的账号反复累加锁定。按传入标识计数，用户不存在时同样计数 ——
-        /// 既不泄露账号是否存在，也不会因枚举不存在的用户名而锁住真实用户。
-        /// </summary>
+        /// <summary>兼容入口，实际由登录锁定服务实现。</summary>
         public void RecordLoginFailure(string key)
-        {
-            key = NormalizeLoginKey(key);
-            if (key.Length == 0) return;
+            => loginLockService.RecordLoginFailure(key);
 
-            try
-            {
-                var (maxRetryCount, lockMinutes) = GetLoginLockOptions();
-                // 未配置或配置为 0 表示不启用锁定
-                if (maxRetryCount <= 0 || lockMinutes <= 0) return;
-
-                // 计数窗口不小于 30 分钟：太短会让攻击者"每次隔一会儿试一下"永远凑不满，
-                // 太长则正常用户偶发输错也会被累计到锁定。
-                var window = Math.Max(lockMinutes, 30);
-                var failCount = CacheService.IncreaseLoginFail(key, window);
-                if (failCount < maxRetryCount) return;
-
-                // 已在锁定期内不再写锁定，避免攻击者持续尝试把解锁时间无限推后
-                var nowUnix = DateTimeOffset.Now.ToUnixTimeSeconds();
-                if (CacheService.GetLockUser(key) > nowUnix) return;
-
-                var lockUntil = DateTimeOffset.Now.ToUnixTimeSeconds() + lockMinutes * 60L;
-                CacheService.SetLockUser(key, lockUntil, lockMinutes);
-                CacheService.RemoveLoginFail(key);
-                logger.Warn($"登录失败次数达到阈值，账号已锁定：Key={key}, 失败次数={failCount}, 锁定时长={lockMinutes}分钟");
-
-                if (CacheService.TryMarkLoginLockAlert(key, Math.Max(lockMinutes, 60)))
-                {
-                    NotifyUserLocked(key, lockMinutes);
-                }
-            }
-            catch (Exception ex)
-            {
-                // 记录失败次数不能影响登录接口本身的返回结果
-                logger.Warn(ex, $"记录登录失败次数失败：Key={key}");
-            }
-        }
-
-        /// <summary>
-        /// 清除登录失败次数（登录成功或凭据校验通过后调用）
-        /// </summary>
+        /// <summary>兼容入口，实际由登录锁定服务实现。</summary>
         public void ClearLoginFailure(string key)
-        {
-            key = NormalizeLoginKey(key);
-            if (key.Length == 0) return;
+            => loginLockService.ClearLoginFailure(key);
 
-            try
-            {
-                CacheService.RemoveLoginFail(key);
-            }
-            catch (Exception ex)
-            {
-                logger.Warn(ex, $"清除登录失败次数失败：Key={key}");
-            }
-        }
-
-        /// <summary>
-        /// 解除账号锁定：清除锁定状态与失败计数。
-        /// 用于管理员重置密码/人工解锁后让账号立即恢复登录，不必等待 lockTime 自然到期。
-        /// </summary>
+        /// <summary>兼容入口，实际由登录锁定服务实现。</summary>
         public void UnlockAccount(string key)
-        {
-            key = NormalizeLoginKey(key);
-            if (key.Length == 0) return;
+            => loginLockService.UnlockAccount(key);
 
-            try
-            {
-                CacheService.RemoveLockUser(key);
-                CacheService.RemoveLoginFail(key);
-                logger.Info($"账号已解除登录锁定：Key={key}");
-            }
-            catch (Exception ex)
-            {
-                logger.Warn(ex, $"解除账号锁定失败：Key={key}");
-            }
-        }
-
-        /// <summary>
-        /// 账号标识归一化：去空格并转小写。
-        /// 登录查询对用户名大小写不敏感（数据库排序规则），锁定键若区分大小写，
-        /// 攻击者换大小写即可绕过锁定。
-        /// </summary>
-        private static string NormalizeLoginKey(string key)
-        {
-            return string.IsNullOrWhiteSpace(key) ? string.Empty : key.Trim().ToLowerInvariant();
-        }
-
-        /// <summary>
-        /// 读取登录失败锁定策略：sys.account.maxRetryCount（默认 5 次）、sys.account.lockTime（默认 10 分钟）
-        /// </summary>
-        private (int maxRetryCount, int lockMinutes) GetLoginLockOptions()
-        {
-            int maxRetryCount = 5;
-            int lockMinutes = 10;
-
-            try
-            {
-                var retryConfig = sysConfigService.GetSysConfigByKey("sys.account.maxRetryCount");
-                if (retryConfig != null && int.TryParse(retryConfig.ConfigValue, out var retry)) maxRetryCount = retry;
-
-                var lockConfig = sysConfigService.GetSysConfigByKey("sys.account.lockTime");
-                if (lockConfig != null && int.TryParse(lockConfig.ConfigValue, out var lockTime)) lockMinutes = lockTime;
-            }
-            catch (Exception ex)
-            {
-                // 配置读不到按默认策略走：锁定是安全兜底，不能因配置库抖动而失效
-                logger.Warn(ex, "读取登录失败锁定配置失败，使用默认策略");
-            }
-
-            return (maxRetryCount, lockMinutes);
-        }
-
-        /// <summary>
-        /// 锁定提醒：登录态尚未建立，使用 ClearFilter 跨数据权限解析用户后发送系统消息。
-        /// 按用户名查不到时（短信登录传的是手机号）再按手机号查一次。
-        /// </summary>
-        private void NotifyUserLocked(string key, int minutes)
-        {
-            try
-            {
-                var userId = Context.Queryable<SysUser>().ClearFilter()
-                    .Where(u => u.UserName == key)
-                    .Select(u => u.UserId).First();
-                if (userId <= 0)
-                {
-                    userId = Context.Queryable<SysUser>().ClearFilter()
-                        .Where(u => u.Phonenumber == key)
-                        .Select(u => u.UserId).First();
-                }
-                if (userId > 0)
-                {
-                    sysUserMsgService.AddSysUserMsg(userId, $"您的账号因多次登录失败已被锁定，剩余{minutes}分钟，解锁后请重试", UserMsgType.SYSTEM);
-                }
-            }
-            catch (Exception ex)
-            {
-                logger.Warn(ex, $"账号锁定提醒发送失败：Key={key}");
-            }
-        }
-
+        /// <summary>兼容入口，实际由登录审计服务实现。</summary>
         public List<StatiLoginLogDto> GetStatiLoginlog()
-        {
-            var db = ResolveTenantDb();
-            var time = DateTime.Now;
-
-            //如果是查询当月那么 time就是 DateTime.Now
-            var days = (time.AddMonths(1) - time).Days;//获取当月天数
-            var dayArray = Enumerable.Range(1, days).Select(it => Convert.ToDateTime(time.ToString("yyyy-MM-" + it))).ToList();//转成时间数组
-
-            var queryableLeft = db.Reportable(dayArray)
-                .ToQueryable<DateTime>();
-
-            var queryableRight = db.Queryable<SysLogininfor>().ApplyScope();
-            var list = db.Queryable(queryableLeft, queryableRight, JoinType.Left, (x1, x2)
-                 => x2.LoginTime.ToString("yyyy-MM-dd") == x1.ColumnName.ToString("yyyy-MM-dd"))
-                .GroupBy((x1, x2) => x1.ColumnName)
-                .Where((x1, x2) => x1.ColumnName >= DateTime.Now.AddDays(-7) && x1.ColumnName <= DateTime.Now)
-                .Select((x1, x2) => new StatiLoginLogDto()
-                {
-                    DeRepeatNum = SqlFunc.AggregateDistinctCount(x2.Ipaddr),
-                    Num = SqlFunc.AggregateCount(x2.InfoId),
-                    Date = x1.ColumnName,
-                })
-                .Mapper(it =>
-                {
-                    it.WeekName = Tools.GetWeekByDate(it.Date);//相当于ToList循环赋值
-                }).ToList();
-            return list;
-        }
+            => loginAuditService.GetStatiLoginlog();
 
         /// <summary>
         /// 聚合登录日志安全指标供 AI 解读。走租户库 + 数据范围过滤，与登录日志列表同一口径；

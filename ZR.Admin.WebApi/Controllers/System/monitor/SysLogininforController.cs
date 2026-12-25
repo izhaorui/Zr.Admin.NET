@@ -15,11 +15,13 @@ namespace ZR.Admin.WebApi.Controllers.monitor
     public class SysLogininforController : BaseController
     {
         private ISysLoginService sysLoginService;
+        private ISysLoginAuditService loginAuditService;
         private ISysAiService sysAiService;
 
-        public SysLogininforController(ISysLoginService sysLoginService, ISysAiService sysAiService)
+        public SysLogininforController(ISysLoginService sysLoginService, ISysLoginAuditService loginAuditService, ISysAiService sysAiService)
         {
             this.sysLoginService = sysLoginService;
+            this.loginAuditService = loginAuditService;
             this.sysAiService = sysAiService;
         }
 
@@ -32,7 +34,7 @@ namespace ZR.Admin.WebApi.Controllers.monitor
         [ActionPermissionFilter(Permission = "monitor:logininfor:list")]
         public IActionResult LoignLogList([FromQuery] SysLogininfoQueryDto param)
         {
-            var list = sysLoginService.GetLoginLog(param);
+            var list = loginAuditService.GetLoginLog(param);
 
             return SUCCESS(list);
         }
@@ -46,7 +48,7 @@ namespace ZR.Admin.WebApi.Controllers.monitor
         public IActionResult QueryMyLoignLogList([FromQuery] SysLogininfoQueryDto param)
         {
             param.UserId = HttpContext.GetUId();
-            var list = sysLoginService.GetLoginLog(param);
+            var list = loginAuditService.GetLoginLog(param);
 
             return SUCCESS(list);
         }
@@ -64,7 +66,7 @@ namespace ZR.Admin.WebApi.Controllers.monitor
             {
                 return ToResponse(ApiResult.Error("操作失败"));
             }
-            sysLoginService.TruncateLogininfo();
+            loginAuditService.TruncateLogininfo();
             return SUCCESS(1);
         }
 
@@ -82,7 +84,7 @@ namespace ZR.Admin.WebApi.Controllers.monitor
                 return ToResponse(ApiResult.Error("操作失败"));
             }
             long[] infoIdss = Tools.SpitLongArrary(infoIds);
-            return SUCCESS(sysLoginService.DeleteLogininforByIds(infoIdss));
+            return SUCCESS(loginAuditService.DeleteLogininforByIds(infoIdss));
         }
 
         /// <summary>
@@ -117,7 +119,7 @@ namespace ZR.Admin.WebApi.Controllers.monitor
         [ActionPermissionFilter(Permission = "common")]
         public IActionResult QueryStatiLoginLog()
         {
-            var list = sysLoginService.GetStatiLoginlog();
+            var list = loginAuditService.GetStatiLoginlog();
             var categories = list.Select(x => x.Date.ToString("dd日")).ToList();
             var numList = list.Select(x => x.Num).ToList();
             return SUCCESS(new { categories, numList });

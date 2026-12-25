@@ -23,7 +23,7 @@ namespace ZR.Admin.WebApi.Controllers.System
         private readonly ISysTenantService TenantService;
         private readonly ISysTwoFactorService TwoFactorService;
         private readonly IPasswordPolicyService PasswordPolicyService;
-        private readonly ISysLoginService LoginService;
+        private readonly ISysLoginLockService LoginLockService;
 
         public SysUserController(
             ISysUserService userService,
@@ -33,7 +33,7 @@ namespace ZR.Admin.WebApi.Controllers.System
             ISysTenantService tenantService,
             ISysTwoFactorService twoFactorService,
             IPasswordPolicyService passwordPolicyService,
-            ISysLoginService loginService)
+            ISysLoginLockService loginLockService)
         {
             UserService = userService;
             RoleService = roleService;
@@ -42,7 +42,7 @@ namespace ZR.Admin.WebApi.Controllers.System
             TenantService = tenantService;
             TwoFactorService = twoFactorService;
             PasswordPolicyService = passwordPolicyService;
-            LoginService = loginService;
+            LoginLockService = loginLockService;
         }
 
         /// <summary>
@@ -243,7 +243,7 @@ namespace ZR.Admin.WebApi.Controllers.System
                 var userName = UserService.SelectUserById(sysUser.UserId)?.UserName;
                 if (!string.IsNullOrWhiteSpace(userName))
                 {
-                    LoginService.UnlockAccount(userName);
+                    LoginLockService.UnlockAccount(userName);
                 }
             }
 

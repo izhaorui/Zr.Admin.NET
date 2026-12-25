@@ -25,6 +25,7 @@ namespace ZR.ServiceCore.Services
         private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
 
         private readonly ISysLoginService sysLoginService;
+        private readonly ISysLoginAuditService loginAuditService;
         private readonly ISysUserService sysUserService;
         private readonly ISysTwoFactorService twoFactorService;
         private readonly ISysTenantService sysTenantService;
@@ -32,12 +33,14 @@ namespace ZR.ServiceCore.Services
 
         public SysThirdAccountService(
             ISysLoginService sysLoginService,
+            ISysLoginAuditService loginAuditService,
             ISysUserService sysUserService,
             ISysTwoFactorService twoFactorService,
             ISysTenantService sysTenantService,
             IHttpContextAccessor httpContextAccessor)
         {
             this.sysLoginService = sysLoginService;
+            this.loginAuditService = loginAuditService;
             this.sysUserService = sysUserService;
             this.twoFactorService = twoFactorService;
             this.sysTenantService = sysTenantService;
@@ -264,7 +267,7 @@ namespace ZR.ServiceCore.Services
                     logger.Info($"第三方登录未绑定，需先绑定：AuthSource={identity.AuthSource}, TenantId={ctx.TenantId}");
                     logininfor.UserName = identity.NickName ?? string.Empty;
                     logininfor.Msg = "第三方账号未绑定";
-                    sysLoginService.AddLoginInfo(logininfor, ctx.TenantId);
+                    loginAuditService.AddLoginInfo(logininfor, ctx.TenantId);
                     return new LoginResultDto { Status = LoginResultStatus.BindRequired };
                 }
 
@@ -281,7 +284,7 @@ namespace ZR.ServiceCore.Services
                     logger.Warn($"第三方绑定指向的用户已失效：UserId={account.UserId}, AuthSource={identity.AuthSource}");
                     logininfor.UserName = account.NickName ?? string.Empty;
                     logininfor.Msg = "绑定用户不存在或已删除";
-                    sysLoginService.AddLoginInfo(logininfor, ctx.TenantId);
+                    loginAuditService.AddLoginInfo(logininfor, ctx.TenantId);
                     return new LoginResultDto { Status = LoginResultStatus.AccountUnavailable };
                 }
 
@@ -295,7 +298,7 @@ namespace ZR.ServiceCore.Services
             if (user.Status == 1)
             {
                 logininfor.Msg = "账号已停用";
-                sysLoginService.AddLoginInfo(logininfor, ctx.TenantId);
+                loginAuditService.AddLoginInfo(logininfor, ctx.TenantId);
                 return new LoginResultDto { Status = LoginResultStatus.AccountUnavailable };
             }
 
@@ -313,7 +316,7 @@ namespace ZR.ServiceCore.Services
                 : LoginTwoFactorType.None;
             logininfor.Status = LoginAuditStatusEnum.Success.ToDbValue();
             logininfor.Msg = "登录成功";
-            sysLoginService.AddLoginInfo(logininfor, ctx.TenantId);
+            loginAuditService.AddLoginInfo(logininfor, ctx.TenantId);
             sysUserService.UpdateLoginInfo(dto.LoginIP, user.UserId);
 
             string abnormalNotice = sysLoginService.GetAbnormalLoginNotice(user, dto.LoginIP);
