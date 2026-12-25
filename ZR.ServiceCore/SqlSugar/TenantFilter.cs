@@ -4,6 +4,7 @@ using ZR.Model;
 using ZR.Model.AI;
 using ZR.Model.System;
 using ZR.Model.System.Model;
+using ZR.Repository;
 
 namespace ZR.ServiceCore.SqlSugar
 {
@@ -11,7 +12,7 @@ namespace ZR.ServiceCore.SqlSugar
     /// 租户数据隔离 —— 主库共享实体按 TenantId 过滤。
     /// 表达式在 SqlsugarSetup 启动时经 <see cref="Apply"/> 注册，每次查询动态读取 App.GetCurrentTenantId()。
     /// 主租户兼容 TenantId==null 或 TenantId==MainDbConfigId 的历史数据。
-    /// 新增过滤：补方法 + 写入 FilteredEntityTypes + 在 Apply 里 AddTableFilter，三处保持一致。
+    /// 新增过滤时同步维护 FilteredEntityTypes、查询/写入注册及 TenantWriteFilters 的保护清单。
     /// </summary>
     public static class TenantFilter
     {
@@ -41,6 +42,15 @@ namespace ZR.ServiceCore.SqlSugar
             conn.QueryFilter.AddTableFilter(SysTasksLogTenantFilter());
             conn.QueryFilter.AddTableFilter(AiCallLogTenantFilter());
             conn.QueryFilter.AddTableFilter(AiAccessPolicyTenantFilter());
+
+            // 写入范围与查询范围不同时，不能使用查询可见性代替写入权限。
+            TenantWriteFilters.Register(SysUserMsgTenantFilter());
+            TenantWriteFilters.Register(SysFileTenantFilter());
+            TenantWriteFilters.Register(SysFileGroupTenantFilter());
+            TenantWriteFilters.Register(SysTasksTenantFilter());
+            TenantWriteFilters.Register(SysTasksLogTenantFilter());
+            TenantWriteFilters.Register(AiCallLogTenantFilter());
+            TenantWriteFilters.Register(AiAccessPolicyWriteFilter());
         }
         public static Expression<Func<SysUserMsg, bool>> SysUserMsgTenantFilter() => it =>
             it.IsDelete == 0
@@ -91,5 +101,10 @@ namespace ZR.ServiceCore.SqlSugar
             App.GetCurrentTenantId() == App.MainDbConfigId
             || it.ScopeType == "global"
             || it.TenantId == App.GetCurrentTenantId();
+
+        public static Expression<Func<AiAccessPolicy, bool>> AiAccessPolicyWriteFilter() => it =>
+            App.GetCurrentTenantId() == App.MainDbConfigId
+            || (it.TenantId == App.GetCurrentTenantId()
+                && (it.ScopeType == "role" || it.ScopeType == "user"));
     }
 }

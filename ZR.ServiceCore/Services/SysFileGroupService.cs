@@ -83,7 +83,11 @@ namespace ZR.ServiceCore.Services
         /// <returns></returns>
         public int UpdateSysFileGroup(SysFileGroup model)
         {
-            return Update(model, true);
+            if (App.IsTenantEnabled())
+            {
+                return Update(model, it => new { it.GroupName, it.ParentId, it.Sort, it.IsDelete, it.AddTime }, ignoreAllNull: true);
+            }
+            return Update(model, ignoreNullColumns: true);
         }
 
         /// <summary>
