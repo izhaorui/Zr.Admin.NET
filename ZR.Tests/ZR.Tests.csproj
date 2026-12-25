@@ -19,6 +19,22 @@
   </ItemGroup>
 
   <ItemGroup>
+	<FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+	<ProjectReference Include="..\Infrastructure\ZR.Infrastructure.csproj" />
+	<ProjectReference Include="..\ZR.AiKnowledge\ZR.AiKnowledge.csproj" />
+	<ProjectReference Include="..\ZR.AiMcp\ZR.AiMcp.csproj" />
+	<ProjectReference Include="..\ZR.Admin.WebApi\ZR.Admin.WebApi.csproj" />
+	<ProjectReference Include="..\ZR.Common\ZR.Common.csproj" />
+	<ProjectReference Include="..\ZR.Mall\ZR.Mall.csproj" />
+	<ProjectReference Include="..\ZR.Model\ZR.Model.csproj" />
+	<ProjectReference Include="..\ZR.OAuth\ZR.OAuth.csproj" />
+	<ProjectReference Include="..\ZR.Repository\ZR.Repository.csproj" />
+	<ProjectReference Include="..\ZR.Service\ZR.Service.csproj" />
+	<ProjectReference Include="..\ZR.ServiceCore\ZR.ServiceCore.csproj" />
+	<ProjectReference Include="..\ZR.Tasks\ZR.Tasks.csproj" />
 	<ProjectReference Include="..\ZR.Workflow\ZR.Workflow.csproj" />
   </ItemGroup>
 
