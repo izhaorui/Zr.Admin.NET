@@ -10,12 +10,5 @@ namespace ZR.ServiceCore.Services
     public interface ISqlDiffLogService : IBaseService<SqlDiffLog>
     {
         PagedInfo<SqlDiffLogDto> GetList(SqlDiffLogQueryDto parm);
-
-        SqlDiffLog GetInfo(long PId);
-
-        SqlDiffLog AddSqlDiffLog(SqlDiffLog parm);
-
-        int UpdateSqlDiffLog(SqlDiffLog parm);
-
     }
 }

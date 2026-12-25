@@ -34,54 +34,5 @@ namespace ZR.ServiceCore.Services
 
             return response;
         }
-
-
-        /// <summary>
-        /// 获取详情
-        /// </summary>
-        /// <param name="PId"></param>
-        /// <returns></returns>
-        public SqlDiffLog GetInfo(long PId)
-        {
-            var response = Queryable()
-                .Where(x => x.PId == PId)
-                .First();
-
-            return response;
-        }
-
-        /// <summary>
-        /// 添加数据差异日志
-        /// </summary>
-        /// <param name="model"></param>
-        /// <returns></returns>
-        public SqlDiffLog AddSqlDiffLog(SqlDiffLog model)
-        {
-            return Context.Insertable(model).ExecuteReturnEntity();
-        }
-
-        /// <summary>
-        /// 修改数据差异日志
-        /// </summary>
-        /// <param name="model"></param>
-        /// <returns></returns>
-        public int UpdateSqlDiffLog(SqlDiffLog model)
-        {
-            //var response = Update(w => w.PId == model.PId, it => new SqlDiffLog()
-            //{
-            //    TableName = model.TableName,
-            //    BusinessData = model.BusinessData,
-            //    DiffType = model.DiffType,
-            //    Sql = model.Sql,
-            //    BeforeData = model.BeforeData,
-            //    AfterData = model.AfterData,
-            //    UserName = model.UserName,
-            //    AddTime = model.AddTime,
-            //    ConfigId = model.ConfigId,
-            //});
-            //return response;
-            return Update(model, true);
-        }
-
     }
 }
