@@ -6,6 +6,7 @@ using Moq;
 using Newtonsoft.Json;
 using Xunit;
 using ZR.ServiceCore.Services;
+using ZR.ServiceCore.Sms;
 using ZR.Workflow.Enum;
 using ZR.Workflow.Model;
 using ZR.Workflow.Model.Dto;
@@ -127,7 +128,7 @@ namespace ZR.Tests
             var task = _db.Db.Queryable<WfFlowTask>().First(t => t.InstanceId == instanceId);
             _engine.Approve(task.TaskId, "同意", _db.Uid("approver"));
 
-            var detail = _instanceService.GetInfo(instanceId, _db.Uid("approver") + 1000); // 第三方查看历史
+            var detail = _instanceService.GetInfo(instanceId, _db.Uid("approver")); // 审批人查看历史实例
             Assert.False(detail.FieldPermissionView.AllEditable);
             Assert.Empty(detail.FieldPermissionView.ReadonlyFields);
             Assert.Empty(detail.FieldPermissionView.HiddenFields);

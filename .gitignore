@@ -277,10 +277,9 @@ __pycache__/
 /ZR.Admin.WebApi/wwwroot/tenant
 /ZR.Vue/src/views/business/Gendemo.vue
 /ZR.Admin.WebApi/Properties/launchSettings.json
-/ZR.Admin.WebApi/ZRAdmin.xml
+ /ZR.Admin.WebApi/ZRAdmin.xml
 /ZR.Admin.WebApi/DataProtection
 /ZRAdmin-vue
 /ZR.Admin.WebApi/ZRModel.xml
-ZR.Tests
 /ZR.Front.WebApi/appsettings.Development.json
 DataProtection

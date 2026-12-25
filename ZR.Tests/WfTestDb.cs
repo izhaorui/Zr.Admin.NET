@@ -73,7 +73,8 @@ namespace ZR.Tests
                 typeof(WfFlowRecord),
                 typeof(SysUser),
                 typeof(SysUserRole),
-                typeof(WfWebhook));
+                typeof(WfWebhook),
+                typeof(WfUserAgent));
 
             // 启用 WAL 日志模式：SQLite 默认 rollback journal 在并发读写时易出现
             // "database is locked"，WAL 让读写可并存，消除多连接竞态/死锁。
@@ -108,6 +109,7 @@ namespace ZR.Tests
             Db.Deleteable<WfFlowNode>().ExecuteCommand();
             Db.Deleteable<WfFlowDefinition>().ExecuteCommand();
             Db.Deleteable<WfWebhook>().ExecuteCommand();
+            Db.Deleteable<WfUserAgent>().ExecuteCommand();
             Db.Deleteable<SysUserRole>().ExecuteCommand();
             Db.Deleteable<SysUser>().ExecuteCommand();
         }

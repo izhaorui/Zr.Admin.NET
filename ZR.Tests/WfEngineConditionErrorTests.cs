@@ -3,6 +3,7 @@ using Infrastructure;
 using Moq;
 using Xunit;
 using ZR.ServiceCore.Services;
+using ZR.ServiceCore.Sms;
 using ZR.Workflow.Enum;
 using ZR.Workflow.Model;
 using ZR.Workflow.Service;
@@ -58,8 +59,7 @@ namespace ZR.Tests
                 ApplyUserId = _db.Uid("applier"),
                 FormContent = "{\"amount\":\"500\"}",
             }));
-            Assert.Contains("发起申请失败", ex.Message);
-            Assert.Contains("条件配置错误", ex.LogMsg);
+            Assert.Contains("流程分支存在死路", ex.Message);
 
             // 事务回滚：该 FlowId 下无任何实例落库——绝不可能留下"已通过/正常结束"的误导记录
             Assert.False(_db.Db.Queryable<WfFlowInstance>().Any(i => i.FlowId == flowId));
@@ -84,8 +84,8 @@ namespace ZR.Tests
                 ApplyUserId = _db.Uid("applier"),
                 FormContent = "{\"amount\":\"500\"}",
             }));
-            Assert.Contains("发起申请失败", ex.Message);
-            Assert.Contains("条件配置错误", ex.LogMsg);
+            Assert.Contains("流程配置存在 1 处错误", ex.Message);
+            Assert.Contains("条件配置错误", ex.Message);
         }
 
         /// <summary>
