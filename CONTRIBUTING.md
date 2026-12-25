@@ -67,6 +67,6 @@ clone 后执行一次（每台机器一次，重复执行无害）：
 bat\init-hooks.bat
 ```
 
-该校验由 `.githooks/commit-msg` 实现，**不需要 Node / npm 环境**。
-手动校验某条消息：`sh .githooks/commit-msg <消息文件>`
+`.githooks/commit-msg` 会校验提交信息，并移除 `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>` 联署，保留其他贡献者署名；**不需要 Node / npm 环境**。只影响启用钩子后通过本地 Git 创建的新提交，不会修改历史记录；绕过钩子或在其他环境提交时不生效。
+手动运行 `sh .githooks/commit-msg <消息文件>` 会直接修改该消息文件。
 

@@ -23,6 +23,31 @@ ALLOWED="bug sparkles zap pencil art fire arrow_up twisted_rightwards_arrows tru
 MSG_FILE="$1"
 [ -n "$MSG_FILE" ] && [ -f "$MSG_FILE" ] || exit 0
 
+# 仅移除 Copilot 的标准联署，保留其他贡献者的署名。
+COPILOT_TRAILER='^[[:space:]]*co-authored-by:[[:space:]]*copilot[[:space:]]*<223556219[+]copilot@users[.]noreply[.]github[.]com>[[:space:]]*$'
+if grep -iEq "$COPILOT_TRAILER" "$MSG_FILE"; then
+  TEMP_FILE=$(mktemp "${MSG_FILE}.XXXXXX") || {
+    printf '无法创建提交信息临时文件，已中止提交。\n' >&2
+    exit 1
+  }
+  trap 'rm -f "$TEMP_FILE"' 0
+  trap 'exit 1' 1 2 15
+  if ! awk -v pattern="$COPILOT_TRAILER" 'tolower($0) !~ pattern { print }' "$MSG_FILE" > "$TEMP_FILE"; then
+    printf '无法处理提交信息，已中止提交。\n' >&2
+    exit 1
+  fi
+  if ! mv -f "$TEMP_FILE" "$MSG_FILE"; then
+    printf '无法写入提交信息，已中止提交。\n' >&2
+    exit 1
+  fi
+else
+  RESULT=$?
+  if [ "$RESULT" -ne 1 ]; then
+    printf '无法读取提交信息，已中止提交。\n' >&2
+    exit 1
+  fi
+fi
+
 # 取首行有效内容：跳过注释行与空行（与 commitlint 行为一致），并剔除 CR
 HEADER=$(grep -v '^#' "$MSG_FILE" | sed '/^[[:space:]]*$/d' | head -n 1 | tr -d '\r')
 [ -n "$HEADER" ] || exit 0

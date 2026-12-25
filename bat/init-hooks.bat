@@ -33,6 +33,6 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo Commit message validation enabled: core.hooksPath = .githooks
-echo Messages are checked on every commit, see CONTRIBUTING.md
+echo Commit message hooks enabled: core.hooksPath = .githooks
+echo Messages are checked and the Copilot trailer is removed, see CONTRIBUTING.md
 pause
