@@ -9,6 +9,7 @@ using ZR.Common.Security;
 using ZR.Infrastructure.Helper;
 using ZR.Model.System;
 using ZR.Model.System.Dto;
+using ZR.Repository;
 
 namespace ZR.ServiceCore.Services
 {
@@ -227,6 +228,11 @@ namespace ZR.ServiceCore.Services
 
         public void Reset(long userId)
         {
+            UserService.CheckUserAllowed(new SysUser
+            {
+                UserId = userId
+            });
+            UserService.CheckUserDataScope(userId, DataScopeExtensions.GetCurrentUserId());
             var user = GetUser(userId);
             if (user == null) throw new CustomException("用户不存在");
 

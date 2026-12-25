@@ -179,6 +179,7 @@ namespace ZR.ServiceCore.Services
         /// <returns></returns>
         public SysUser InsertUser(SysUser sysUser)
         {
+            UserRoleService.CheckRoleAssignment(sysUser.RoleIds);
             var result = UseTran(() =>
             {
                 sysUser.UserId = Insertable(sysUser).ExecuteReturnIdentity();
@@ -202,6 +203,10 @@ namespace ZR.ServiceCore.Services
         /// <returns></returns>
         public int UpdateUser(SysUserDto dto)
         {
+            if (dto.RoleIds == null)
+            {
+                throw new CustomException("角色列表不能为空");
+            }
             CheckUserAllowed(new SysUser() { UserId = dto.UserId });
             CheckUserDataScope(dto.UserId, DataScopeExtensions.GetCurrentUserId());
             SysUser user = dto.Adapt<SysUser>();
@@ -209,6 +214,10 @@ namespace ZR.ServiceCore.Services
             var diffArr = roleIds.Where(c => !((IList)dto.RoleIds).Contains(c)).ToArray();
             var diffArr2 = dto.RoleIds.Where(c => !((IList)roleIds).Contains(c)).ToArray();
             var roleChanged = diffArr.Length > 0 || diffArr2.Length > 0;
+            if (roleChanged)
+            {
+                UserRoleService.CheckRoleAssignment(dto.RoleIds.Concat(diffArr).Distinct().ToArray());
+            }
             var result = UseTran(() =>
             {
                 if (roleChanged)

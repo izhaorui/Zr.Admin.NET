@@ -13,7 +13,6 @@ namespace ZR.Admin.WebApi.Controllers.monitor
     {
         private OptionsSetting Options;
         private IWebHostEnvironment HostEnvironment;
-        private NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
         public MonitorController(IOptions<OptionsSetting> options, IWebHostEnvironment hostEnvironment)
         {
             this.HostEnvironment = hostEnvironment;

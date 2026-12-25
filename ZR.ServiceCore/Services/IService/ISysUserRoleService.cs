@@ -31,6 +31,11 @@ namespace ZR.ServiceCore.Services
         public int AddUserRole(List<SysUserRole> sysUsers);
 
         /// <summary>
+        /// 校验当前操作者是否允许分配指定角色。
+        /// </summary>
+        public void CheckRoleAssignment(long[] roleIds);
+
+        /// <summary>
         /// 获取用户数据根据角色id
         /// </summary>
         /// <param name="roleId"></param>
