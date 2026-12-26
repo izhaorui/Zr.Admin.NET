@@ -75,6 +75,8 @@ namespace ZR.Admin.WebApi.Controllers.System
             if (loginBody == null) { throw new CustomException("请求参数错误"); }
 
             TenantAuthenticationGuard.EnsureMatchingTenant(loginBody.TenantId);
+            // 以请求解析出的权威租户为准，避免请求体 TenantId 进入查询上下文与 JWT
+            loginBody.TenantId = TenantAuthenticationGuard.ResolveRequestTenant();
             sysTenantService.CheckTenant(loginBody.TenantId);
             using var tenantScope = TenantContext.Change(loginBody.TenantId);
 
@@ -370,6 +372,7 @@ namespace ZR.Admin.WebApi.Controllers.System
         {
             if (dto == null) { throw new CustomException("请求参数错误"); }
             TenantAuthenticationGuard.EnsureMatchingTenant(dto.TenantId);
+            dto.TenantId = TenantAuthenticationGuard.ResolveRequestTenant();
             SysConfig config = sysConfigService.GetSysConfigByKey("sys.account.register");
             if (config?.ConfigValue != "true")
             {
@@ -545,6 +548,7 @@ namespace ZR.Admin.WebApi.Controllers.System
         {
             if (dto == null) { throw new CustomException("请求参数错误"); }
             TenantAuthenticationGuard.EnsureMatchingTenant(dto.TenantId);
+            dto.TenantId = TenantAuthenticationGuard.ResolveRequestTenant();
             dto.LoginIP = HttpContextExtension.GetClientUserIp(HttpContext);
             var uid = HttpContext.GetUId();
             //SysConfig sysConfig = sysConfigService.GetSysConfigByKey("sys.account.captchaOnOff");
@@ -594,6 +598,7 @@ namespace ZR.Admin.WebApi.Controllers.System
         {
             if (loginBody == null) { throw new CustomException("请求参数错误"); }
             TenantAuthenticationGuard.EnsureMatchingTenant(loginBody.TenantId);
+            loginBody.TenantId = TenantAuthenticationGuard.ResolveRequestTenant();
             loginBody.LoginIP = HttpContextExtension.GetClientUserIp(HttpContext);
 
             // 手机号维度同样受登录锁定约束：锁定期间直接拒绝，不再消耗验证码校验

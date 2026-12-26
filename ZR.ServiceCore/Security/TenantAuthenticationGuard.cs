@@ -9,6 +9,15 @@ namespace ZR.ServiceCore.Security
     {
         private static readonly NLog.Logger logger = NLog.LogManager.GetCurrentClassLogger();
 
+        /// <summary>
+        /// 认证请求的权威租户：多租户取请求解析出的租户（域名/请求头/令牌），单租户固定系统库。
+        /// JWT、双因子票据、审计与用户查询都必须使用该值，不能直接采用请求体中的 TenantId。
+        /// </summary>
+        public static string ResolveRequestTenant()
+        {
+            return App.IsTenantEnabled() ? App.GetCurrentTenantId() : App.SystemDbConfigId;
+        }
+
         public static void EnsureMatchingTenant(string tenantId)
         {
             if (!App.IsTenantEnabled())
