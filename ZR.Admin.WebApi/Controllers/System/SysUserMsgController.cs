@@ -72,7 +72,7 @@ namespace ZR.Admin.WebApi.Controllers.System
                        };
             var lastSysMsgInfo = _SysUserMsgService
                 .Queryable()
-                .Where(f => f.MsgType == UserMsgType.SYSTEM)
+                .Where(f => f.UserId == parm.UserId && f.MsgType == UserMsgType.SYSTEM)
                 .OrderByDescending(x => x.MsgId)
                 .First();
 
