@@ -101,7 +101,7 @@ namespace ZR.Admin.WebApi.Controllers.System
         [HttpPut("send/{NoticeId}")]
         [ActionPermissionFilter(Permission = "system:notice:update")]
         [Log(Title = "发送通知公告", BusinessType = BusinessType.OTHER)]
-        public IActionResult SendNotice(int NoticeId = 0)
+        public async Task<IActionResult> SendNotice(int NoticeId = 0)
         {
             if (NoticeId <= 0)
             {
@@ -110,7 +110,16 @@ namespace ZR.Admin.WebApi.Controllers.System
             var response = _SysNoticeService.GetFirst(x => x.NoticeId == NoticeId);
             if (response != null && response.Status == 0)
             {
-                _hubContext.Clients.All.SendAsync(HubsConstant.ReceiveNotice, response.NoticeTitle, response.NoticeContent);
+                if (App.IsTenantEnabled())
+                {
+                    // 多租户模式仅推送给当前租户在线客户端，避免跨租户广播
+                    var group = MessageHub.GetTenantGroup(App.GetCurrentTenantId());
+                    await _hubContext.Clients.Group(group).SendAsync(HubsConstant.ReceiveNotice, response.NoticeTitle, response.NoticeContent);
+                }
+                else
+                {
+                    await _hubContext.Clients.All.SendAsync(HubsConstant.ReceiveNotice, response.NoticeTitle, response.NoticeContent);
+                }
             }
             return SUCCESS(response);
         }

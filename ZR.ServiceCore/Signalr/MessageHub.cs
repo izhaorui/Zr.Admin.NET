@@ -265,9 +265,9 @@ namespace ZR.ServiceCore.Signalr
         }
 
         /// <summary>
-        /// 获取租户 SignalR 分组名
+        /// 获取租户 SignalR 分组名（连接在 OnConnectedAsync 时加入，租户级广播统一复用）
         /// </summary>
-        private static string GetTenantGroup(string tenantId)
+        public static string GetTenantGroup(string tenantId)
         {
             return string.IsNullOrWhiteSpace(tenantId) ? "all" : $"tenant_{tenantId}";
         }
