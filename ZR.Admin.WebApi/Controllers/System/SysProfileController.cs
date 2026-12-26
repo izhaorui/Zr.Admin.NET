@@ -116,17 +116,22 @@ namespace ZR.Admin.WebApi.Controllers.System
         [HttpPut("updatePwd")]
         [ActionPermissionFilter(Permission = "common")]
         [Log(Title = "修改密码", BusinessType = BusinessType.UPDATE, IsSaveRequestData = false)]
-        public IActionResult UpdatePwd(string oldPassword, string newPassword)
+        public IActionResult UpdatePwd([FromBody] UpdatePwdDto dto)
         {
+            if (dto == null || string.IsNullOrEmpty(dto.OldPassword) || string.IsNullOrEmpty(dto.NewPassword))
+            {
+                throw new CustomException(ResultCode.PARAM_ERROR, "请求参数错误", true);
+            }
+
             long userId = HttpContext.GetUId();
             SysUser user = UserService.GetFirst(f => f.UserId == userId);
 
             // 等保：自助改密必须校验新密码复杂度。此前这里只判断了"新旧不能相同"，
             // 用户可以把密码改成 123456 这类弱口令。
-            PasswordPolicyService.ValidatePassword(newPassword, user?.UserName);
+            PasswordPolicyService.ValidatePassword(dto.NewPassword, user?.UserName);
 
-            string oldMd5 = SecurityHelper.Md5(oldPassword);
-            string newMd5 = SecurityHelper.Md5(newPassword);
+            string oldMd5 = SecurityHelper.Md5(dto.OldPassword);
+            string newMd5 = SecurityHelper.Md5(dto.NewPassword);
 
             if (!PasswordHasher.Verify(oldMd5, user.Password))
             {
