@@ -6,6 +6,7 @@ using SqlSugar.IOC;
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -25,6 +26,81 @@ namespace ZR.Repository
         public const string BizMainDbKey = "MainDb";
 
         public ITenant itenant = null;//多租户事务
+
+        /// <summary>
+        /// 把表达式中的一个参数替换为另一个参数，用于合并两个 where 条件
+        /// </summary>
+        private sealed class ParameterReplacer : ExpressionVisitor
+        {
+            private readonly ParameterExpression _source;
+            private readonly ParameterExpression _target;
+
+            public ParameterReplacer(ParameterExpression source, ParameterExpression target)
+            {
+                _source = source;
+                _target = target;
+            }
+
+            protected override Expression VisitParameter(ParameterExpression node)
+            {
+                return node == _source ? _target : base.VisitParameter(node);
+            }
+        }
+
+        /// <summary>
+        /// 共享表(IMainDbEntity)写操作的租户过滤表达式：仅启用多租户时生效；
+        /// 受保护实体未注册过滤器时直接失败，避免静默越权写入
+        /// </summary>
+        private static Expression<Func<T, bool>> GetTenantWriteFilter()
+        {
+            if (!App.IsTenantEnabled())
+            {
+                return null;
+            }
+            if (TenantWriteFilters.TryGet(out Expression<Func<T, bool>> filter))
+            {
+                return filter;
+            }
+            if (TenantWriteFilters.RequiresFilter<T>())
+            {
+                throw new InvalidOperationException($"未注册共享表 {typeof(T).Name} 的租户写过滤器");
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// 按实体主键生成谓词，使按实体更新时也能附加租户过滤条件
+        /// </summary>
+        private Expression<Func<T, bool>> BuildEntityPkPredicate(T entity)
+        {
+            var keyColumns = Context.EntityMaintenance.GetEntityInfo<T>().Columns
+                .Where(c => c.IsPrimarykey && c.PropertyInfo != null).ToList();
+            if (keyColumns.Count == 0)
+            {
+                throw new InvalidOperationException($"共享表 {typeof(T).Name} 未配置主键，无法按实体更新");
+            }
+            var parameter = Expression.Parameter(typeof(T), "it");
+            Expression body = null;
+            foreach (var column in keyColumns)
+            {
+                var equal = Expression.Equal(
+                    Expression.Property(parameter, column.PropertyInfo),
+                    Expression.Constant(column.PropertyInfo.GetValue(entity), column.PropertyInfo.PropertyType));
+                body = body == null ? equal : Expression.AndAlso(body, equal);
+            }
+            return Expression.Lambda<Func<T, bool>>(body, parameter);
+        }
+
+        private static Expression<Func<T, bool>> CombineWhere(Expression<Func<T, bool>> left, Expression<Func<T, bool>> right)
+        {
+            if (left == null) return right;
+            if (right == null) return left;
+            var parameter = Expression.Parameter(typeof(T), "it");
+            var leftBody = new ParameterReplacer(left.Parameters[0], parameter).Visit(left.Body);
+            var rightBody = new ParameterReplacer(right.Parameters[0], parameter).Visit(right.Body);
+            return Expression.Lambda<Func<T, bool>>(Expression.AndAlso(leftBody, rightBody), parameter);
+        }
+
         public BaseRepository(ISqlSugarClient context = null) : base(context)
         {
             // 多租户：IMainDbEntity 走系统库；[Tenant("MainDb")] 走业务主库；其余走当前租户库
@@ -177,6 +253,13 @@ namespace ZR.Repository
         /// <returns></returns>
         public int Update(T entity, bool ignoreNullColumns = false, object data = null)
         {
+            var tenantFilter = GetTenantWriteFilter();
+            if (tenantFilter != null)
+            {
+                var where = CombineWhere(BuildEntityPkPredicate(entity), tenantFilter);
+                return Context.Updateable(entity).IgnoreColumns(ignoreNullColumns).Where(where)
+                    .EnableDiffLogEventIF(data.IsNotEmpty(), data).ExecuteCommand();
+            }
             return Context.Updateable(entity).IgnoreColumns(ignoreNullColumns)
                 .EnableDiffLogEventIF(data.IsNotEmpty(), data).ExecuteCommand();
         }
@@ -191,6 +274,13 @@ namespace ZR.Repository
         /// <returns></returns>
         public int Update(T entity, Expression<Func<T, object>> expression, bool ignoreAllNull = false)
         {
+            var tenantFilter = GetTenantWriteFilter();
+            if (tenantFilter != null)
+            {
+                var where = CombineWhere(BuildEntityPkPredicate(entity), tenantFilter);
+                return Context.Updateable(entity).UpdateColumns(expression).IgnoreColumns(ignoreAllNull)
+                    .Where(where).RemoveDataCache().ExecuteCommand();
+            }
             return Context.Updateable(entity)
                 .UpdateColumns(expression)
                 .IgnoreColumns(ignoreAllNull)
@@ -208,6 +298,11 @@ namespace ZR.Repository
         /// <returns></returns>
         public int Update(T entity, Expression<Func<T, object>> expression, Expression<Func<T, bool>> where)
         {
+            var tenantFilter = GetTenantWriteFilter();
+            if (tenantFilter != null)
+            {
+                where = CombineWhere(where, tenantFilter);
+            }
             return Context.Updateable(entity).UpdateColumns(expression).Where(where).ExecuteCommand();
         }
 
@@ -219,11 +314,25 @@ namespace ZR.Repository
         /// <returns></returns>
         public int Update(Expression<Func<T, bool>> where, Expression<Func<T, T>> columns)
         {
-            return Context.Updateable<T>().SetColumns(columns).Where(where).RemoveDataCache().ExecuteCommand();
+            var tenantFilter = GetTenantWriteFilter();
+            if (tenantFilter != null)
+            {
+                return Context.Updateable<T>().SetColumns(columns).Where(CombineWhere(where, tenantFilter))
+                    .RemoveDataCache().ExecuteCommand();
+            }
+            return Context.Updateable<T>().SetColumns(columns).Where(where).EnableQueryFilter()
+                .RemoveDataCache().ExecuteCommand();
         }
         public async Task<int> UpdateAsync(Expression<Func<T, bool>> where, Expression<Func<T, T>> columns)
         {
-            return await Context.Updateable<T>().SetColumns(columns).Where(where).RemoveDataCache().ExecuteCommandAsync();
+            var tenantFilter = GetTenantWriteFilter();
+            if (tenantFilter != null)
+            {
+                return await Context.Updateable<T>().SetColumns(columns).Where(CombineWhere(where, tenantFilter))
+                    .RemoveDataCache().ExecuteCommandAsync();
+            }
+            return await Context.Updateable<T>().SetColumns(columns).Where(where).EnableQueryFilter()
+                .RemoveDataCache().ExecuteCommandAsync();
         }
         #endregion update
 
@@ -282,14 +391,31 @@ namespace ZR.Repository
 
         public int Delete(object id, string title = "")
         {
-            return Context.Deleteable<T>(id).EnableDiffLogEventIF(title.IsNotEmpty(), title).ExecuteCommand();
+            var tenantFilter = GetTenantWriteFilter();
+            if (tenantFilter != null)
+            {
+                return Context.Deleteable<T>(id).Where(tenantFilter)
+                    .EnableDiffLogEventIF(title.IsNotEmpty(), title).ExecuteCommand();
+            }
+            return Context.Deleteable<T>(id).EnableQueryFilter()
+                .EnableDiffLogEventIF(title.IsNotEmpty(), title).ExecuteCommand();
         }
         public int DeleteTable()
         {
+            var tenantFilter = GetTenantWriteFilter();
+            if (tenantFilter != null)
+            {
+                return Context.Deleteable<T>().Where(tenantFilter).ExecuteCommand();
+            }
             return Context.Deleteable<T>().ExecuteCommand();
         }
         public bool Truncate()
         {
+            var tenantFilter = GetTenantWriteFilter();
+            if (tenantFilter != null)
+            {
+                return Context.Deleteable<T>().Where(tenantFilter).ExecuteCommand() >= 0;
+            }
             return Context.DbMaintenance.TruncateTable<T>();
         }
         #endregion delete
