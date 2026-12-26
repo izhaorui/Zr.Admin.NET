@@ -258,6 +258,36 @@ public class TenantAuthenticationTests
 		Assert.Equal("0", captured.TenantId);
 	}
 
+	[Fact]
+	public void MemberTokenIssuedInSingleTenantCarriesSystemTenant()
+	{
+		using TenantEnvironment env = new TenantEnvironment(enabled: false, "evil-tenant");
+		string token = MemberJwt.GenerateToken(new UmsMember { Id = 100000L, Phone = "13800000000" });
+
+		JwtSecurityToken jwt = new JwtSecurityTokenHandler().ReadJwtToken(token);
+		string data = jwt.Claims.First(c => c.Type == "MemberData").Value;
+		MemberToken payload = JsonConvert.DeserializeObject<MemberToken>(data);
+		Assert.Equal("0", payload.TenantId);
+	}
+
+	[Fact]
+	public void MemberTokenIssuedInMultiTenantUsesRequestTenant()
+	{
+		using TenantEnvironment env = new TenantEnvironment(enabled: true, "tenant-a");
+		string token = MemberJwt.GenerateToken(new UmsMember { Id = 100000L, Phone = "13800000000" });
+
+		JwtSecurityToken jwt = new JwtSecurityTokenHandler().ReadJwtToken(token);
+		string data = jwt.Claims.First(c => c.Type == "MemberData").Value;
+		MemberToken payload = JsonConvert.DeserializeObject<MemberToken>(data);
+		Assert.Equal("tenant-a", payload.TenantId);
+
+		env.Context.Request.Headers["mall-token"] = token;
+		Assert.NotNull(MemberJwt.GetMember(env.Context));
+
+		env.Context.Request.Headers["tenantId"] = "tenant-b";
+		Assert.Null(MemberJwt.GetMember(env.Context));
+	}
+
 	private static string CreateToken(MemberToken member)
 	{
 		SecurityTokenDescriptor securityTokenDescriptor = new SecurityTokenDescriptor();

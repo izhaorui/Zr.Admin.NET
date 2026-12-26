@@ -5,6 +5,7 @@ using Infrastructure;
 using Microsoft.AspNetCore.Http;
 using Microsoft.IdentityModel.Tokens;
 using ZR.Model.Member;
+using ZR.ServiceCore.Security;
 
 namespace ZR.ServiceCore.Member
 {
@@ -57,7 +58,8 @@ namespace ZR.ServiceCore.Member
             {
                 MemberId = member.Id,
                 Phone = member.Phone,
-                TenantId = App.GetCurrentTenantId()
+                // 令牌租户取请求解析出的权威租户：多租户为当前租户库，单租户固定系统库，不接受请求头伪造
+                TenantId = TenantAuthenticationGuard.ResolveRequestTenant()
             };
 
             var claims = new List<Claim>
@@ -110,7 +112,7 @@ namespace ZR.ServiceCore.Member
                 var member = string.IsNullOrWhiteSpace(data) ? null : JsonConvert.DeserializeObject<MemberToken>(data);
                 if (member != null && App.IsTenantEnabled())
                 {
-                    var tenantId = App.GetCurrentTenantId();
+                    var tenantId = TenantAuthenticationGuard.ResolveRequestTenant();
                     if (string.IsNullOrWhiteSpace(member.TenantId) || string.IsNullOrWhiteSpace(tenantId)
                         || !string.Equals(member.TenantId, tenantId, StringComparison.OrdinalIgnoreCase))
                     {
