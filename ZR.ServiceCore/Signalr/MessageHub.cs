@@ -22,9 +22,9 @@ namespace ZR.ServiceCore.Signalr
         public static readonly ConcurrentDictionary<string, OnlineUsers> OnlineClients = new();
 
         /// <summary>
-        /// 用户信息缓存 Key=UserId，用于统计今日在线时长
+        /// 用户信息缓存 Key=(UserId, 租户)，用于统计今日在线时长
         /// </summary>
-        private static readonly ConcurrentDictionary<long, OnlineUsers> Users = new();
+        private static readonly ConcurrentDictionary<(long UserId, string TenantId), OnlineUsers> Users = new();
 
         #endregion
 
@@ -90,8 +90,18 @@ namespace ZR.ServiceCore.Signalr
                 }
 
                 // 更新用户今日在线缓存
-                var userCache = Users.GetOrAdd(userId, _ => new OnlineUsers { Userid = userId, Name = name, LoginTime = DateTime.Now });
-                ResetDailyOnlineTimeIfNeeded(userCache);
+                var userCacheKey = GetUserCacheKey(userId, tenantId);
+                var userCache = Users.GetOrAdd(userCacheKey, _ => new OnlineUsers
+                {
+                    Userid = userId,
+                    Name = name,
+                    LoginTime = DateTime.Now,
+                    TenantId = tenantId
+                });
+                lock (userCache)
+                {
+                    ResetDailyOnlineTimeIfNeeded(userCache);
+                }
 
                 // 推送通知 & 在线人数
                 await Clients.Caller.SendAsync(HubsConstant.MoreNotice, BuildNoticeResult());
@@ -127,12 +137,26 @@ namespace ZR.ServiceCore.Signalr
             {
                 if (!OnlineClients.TryRemove(Context.ConnectionId, out var user)) return;
 
-                if (Users.TryGetValue(user.Userid, out var userCache))
+                var userCacheKey = GetUserCacheKey(user.Userid, user.TenantId);
+                if (Users.TryGetValue(userCacheKey, out var userCache))
                 {
-                    userCache.TodayOnlineTime += user.OnlineTime;
-                    await _userOnlineLogService.AddUserOnlineLog(
-                        new UserOnlineLog { TodayOnlineTime = Math.Round(userCache.TodayOnlineTime, 2) },
-                        user);
+                    double todayOnlineTime;
+                    lock (userCache)
+                    {
+                        userCache.TodayOnlineTime += user.OnlineTime;
+                        todayOnlineTime = Math.Round(userCache.TodayOnlineTime, 2);
+                    }
+                    try
+                    {
+                        await _userOnlineLogService.AddUserOnlineLog(
+                            new UserOnlineLog { TodayOnlineTime = todayOnlineTime },
+                            user);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log.WriteLine(ConsoleColor.Red, $"[OnDisconnectedAsync] AddUserOnlineLog Error: {ex.Message}");
+                    }
+                    RemoveUserCacheIfNoActiveConnection(user, userCacheKey, userCache);
                 }
 
                 var tenantId = user.TenantId;
@@ -266,12 +290,7 @@ namespace ZR.ServiceCore.Signalr
         private async Task BroadcastOnlineUsersAsync(string tenantId, OnlineUsers leaveUser = null)
         {
             var filteredClients = FilterOnlineClientsByTenant(tenantId).ToList();
-            var payload = new
-            {
-                num = filteredClients.Count,
-                OnlineClients = filteredClients,
-                leaveUser
-            };
+            var payload = BuildOnlineNumPayload(filteredClients, leaveUser);
 
             if (App.IsTenantEnabled())
             {
@@ -281,6 +300,47 @@ namespace ZR.ServiceCore.Signalr
             else
             {
                 await Clients.All.SendAsync(HubsConstant.OnlineNum, payload);
+            }
+        }
+
+        /// <summary>
+        /// 构建在线人数广播载荷：广播面向同租户全部客户端，IP、设备指纹等敏感字段统一脱敏后再下发。
+        /// </summary>
+        internal static object BuildOnlineNumPayload(IReadOnlyCollection<OnlineUsers> clients, OnlineUsers leaveUser = null)
+        {
+            return new
+            {
+                num = clients.Count,
+                OnlineClients = clients.Select(u => u.ToSafeView(false)).ToList(),
+                leaveUser = leaveUser?.ToSafeView(false)
+            };
+        }
+
+        /// <summary>
+        /// 生成用户缓存键（租户统一归一化，避免大小写/空白导致缓存分裂）
+        /// </summary>
+        private static (long UserId, string TenantId) GetUserCacheKey(long userId, string tenantId)
+        {
+            return (UserId: userId, TenantId: NormalizeTenant(tenantId));
+        }
+
+        /// <summary>
+        /// 归一化租户标识
+        /// </summary>
+        private static string NormalizeTenant(string tenantId)
+        {
+            return string.IsNullOrWhiteSpace(tenantId) ? string.Empty : tenantId.Trim().ToLowerInvariant();
+        }
+
+        /// <summary>
+        /// 当用户已无任何活跃连接时移除在线缓存，避免缓存字典无限增长
+        /// </summary>
+        private static void RemoveUserCacheIfNoActiveConnection(OnlineUsers user, (long UserId, string TenantId) cacheKey, OnlineUsers userCache)
+        {
+            var tenant = NormalizeTenant(user.TenantId);
+            if (!OnlineClients.Values.Any(u => u.Userid == user.Userid && NormalizeTenant(u.TenantId) == tenant))
+            {
+                ((ICollection<KeyValuePair<(long, string), OnlineUsers>>)Users).Remove(new KeyValuePair<(long, string), OnlineUsers>(cacheKey, userCache));
             }
         }
 

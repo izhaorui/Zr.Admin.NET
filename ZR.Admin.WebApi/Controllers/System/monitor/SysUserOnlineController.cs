@@ -1,4 +1,5 @@
 ﻿using Microsoft.AspNetCore.Mvc;
+using Infrastructure.Extensions;
 using Microsoft.AspNetCore.SignalR;
 using ZR.Model;
 using ZR.Model.System.Dto;
@@ -26,6 +27,7 @@ namespace ZR.Admin.WebApi.Controllers.monitor
         /// <param name="parm"></param>
         /// <returns></returns>
         [HttpGet("list")]
+        [ActionPermissionFilter(Permission = "monitor:online:list")]
         public IActionResult Index([FromQuery] PagerInfo parm)
         {
             var query = MessageHub.OnlineClients.Values.AsEnumerable();
@@ -38,9 +40,12 @@ namespace ZR.Admin.WebApi.Controllers.monitor
 
             var filtered = query.OrderByDescending(f => f.LoginTime).ToList();
 
+            var hasRealIpPerm = HttpContext.HasSensitivePerm("p:vip");
             var result = filtered
                 .Skip((parm.PageNum - 1) * parm.PageSize)
-                .Take(parm.PageSize);
+                .Take(parm.PageSize)
+                .Select(u => u.ToSafeView(hasRealIpPerm))
+                .ToList();
 
             return SUCCESS(new { result, totalNum = filtered.Count });
         }

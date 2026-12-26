@@ -1,5 +1,7 @@
 ﻿namespace ZR.ServiceCore.Signalr
 {
+    using ZR.Infrastructure.Helper;
+
     public class OnlineUsers
     {
         /// <summary>
@@ -71,6 +73,31 @@
             Userid = userid;
             UserIP = userip;
             Browser = browser;
+        }
+
+        /// <summary>
+        /// 生成脱敏后的在线用户视图，含真实IP权限时保留完整IP
+        /// </summary>
+        /// <param name="hasRealIpPerm"></param>
+        /// <returns></returns>
+        public OnlineUsers ToSafeView(bool hasRealIpPerm)
+        {
+            return new OnlineUsers
+            {
+                ConnnectionId = ConnnectionId,
+                Userid = Userid,
+                Name = Name,
+                LoginTime = LoginTime,
+                UserIP = hasRealIpPerm ? UserIP : MaskUtil.MaskIp(UserIP),
+                Location = Location,
+                Uuid = MaskUtil.MaskDeviceId(Uuid),
+                Browser = Browser,
+                Platform = Platform,
+                TodayOnlineTime = TodayOnlineTime,
+                ClientNum = ClientNum,
+                ClientId = MaskUtil.MaskDeviceId(ClientId),
+                TenantId = TenantId
+            };
         }
     }
 }
