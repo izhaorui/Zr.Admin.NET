@@ -548,9 +548,9 @@ public class AiMcpTests
 				MockRequest init = server.Requests.First((MockRequest r) => r.Method == "initialize");
 				Assert.Contains("ZRAdmin.AiMcp", init.Body);
 				Assert.Equal("Bearer sk-test", init.Header("Authorization"));
-				Assert.Equal("2025-06-18", init.Header("MCP-Protocol-Version"));
 				MockRequest list = server.Requests.First((MockRequest r) => r.Method == "tools/list");
 				Assert.Equal("sess-1", list.Header("Mcp-Session-Id"));
+				Assert.Equal("2025-06-18", list.Header("MCP-Protocol-Version"));
 				AiToolExecResult ok = await provider.ExecuteAsync(prefix + "weather_get", "{\"city\":\"北京\"}", 1001L);
 				Assert.True(ok.Ok);
 				Assert.Equal("天气：北京 晴", ok.Content);

@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Quartz;
 using Quartz.Impl;
+using SqlSugar.IOC;
 using Xunit;
 using ZR.Common.Email;
 using ZR.Model.System;
@@ -54,7 +55,7 @@ public class JobDispatcherTests
 		InternalApp.ServiceProvider = services.BuildServiceProvider();
 	}
 
-	private string AddTask(string sqlText = null, int taskType = 3, string tenantId = "0", string apiUrl = null)
+	private string AddTask(string sqlText = null, int taskType = 3, string tenantId = "0", string apiUrl = null, string assemblyName = "ZR.Tasks", string className = "Job_Dispatcher")
 	{
 		string text = Guid.NewGuid().ToString("N");
 		_db.Db.Insertable(new SysTasks
@@ -63,8 +64,8 @@ public class JobDispatcherTests
 			Name = "验收任务",
 			JobGroup = "acc",
 			Cron = "0 0 0 1 1 ? 2099",
-			AssemblyName = "ZR.Tasks",
-			ClassName = "Job_Dispatcher",
+			AssemblyName = assemblyName,
+			ClassName = className,
 			TaskType = taskType,
 			TenantId = tenantId,
 			SqlText = sqlText,
@@ -113,9 +114,9 @@ public class JobDispatcherTests
 	}
 
 	[Fact]
-	public async Task Sql任务_执行成功_数据落库并写成功日志与统计()
+	public async Task 程序集任务_执行成功_数据落库并写成功日志与统计()
 	{
-		string taskId = AddTask("UPDATE job_probe SET Val = 'done' WHERE Id = 1");
+		string taskId = AddTask(taskType: 1, assemblyName: "ZR.Tests", className: "JobDispatcherProbeSuccessJob");
 		var (context, _) = NewContext(taskId);
 		await new Job_Dispatcher().Execute(context.Object);
 		Assert.Equal("done", _db.Db.Ado.GetString("SELECT Val FROM job_probe WHERE Id = 1"));
@@ -123,7 +124,7 @@ public class JobDispatcherTests
 		Assert.Single(logs);
 		Assert.Equal("0", logs[0].Status);
 		Assert.Equal("0", logs[0].TenantId);
-		Assert.Equal("SqlExecute", logs[0].InvokeTarget);
+		Assert.Equal("ZR.Tests.JobDispatcherProbeSuccessJob", logs[0].InvokeTarget);
 		SysTasks task = _db.Db.Queryable<SysTasks>().InSingle(taskId);
 		Assert.Equal(1, task.RunTimes);
 		Assert.Equal("0", task.LastRunStatus);
@@ -131,7 +132,7 @@ public class JobDispatcherTests
 	}
 
 	[Fact]
-	public async Task Sql任务_未通过安全护栏_不执行并记失败日志()
+	public async Task Sql任务_直接SQL被拒绝_不执行并记失败日志()
 	{
 		string taskId = AddTask("DROP TABLE job_probe");
 		var (context, _) = NewContext(taskId);
@@ -140,7 +141,7 @@ public class JobDispatcherTests
 		List<SysTasksLog> logs = Logs(taskId);
 		Assert.Single(logs);
 		Assert.Equal("1", logs[0].Status);
-		Assert.Contains("安全校验", logs[0].JobMessage);
+		Assert.Contains("仅支持调用存储过程", logs[0].JobMessage);
 		SysTasks task = _db.Db.Queryable<SysTasks>().InSingle(taskId);
 		Assert.Equal("1", task.LastRunStatus);
 		Assert.NotNull(task.LastFailTime);
@@ -264,13 +265,19 @@ public class JobDispatcherTests
 			await new Job_Dispatcher().Execute(NewContext(taskId, baseTime).Context.Object);
 			(from t in _db.Db.Updateable<SysTasks>().SetColumns((SysTasks t) => new SysTasks
 				{
-					SqlText = "UPDATE job_probe SET Val = 'ok' WHERE Id = 1"
+					TaskType = 1,
+					AssemblyName = "ZR.Tests",
+					ClassName = "JobDispatcherProbeSuccessJob",
+					SqlText = null
 				})
 				where t.ID == taskId
 				select t).ExecuteCommand();
 			await new Job_Dispatcher().Execute(NewContext(taskId, baseTime.AddSeconds(10.0)).Context.Object);
 			(from t in _db.Db.Updateable<SysTasks>().SetColumns((SysTasks t) => new SysTasks
 				{
+					TaskType = 3,
+					AssemblyName = "ZR.Tasks",
+					ClassName = "Job_Dispatcher",
 					SqlText = "DROP TABLE job_probe"
 				})
 				where t.ID == taskId
@@ -323,5 +330,14 @@ public class JobDispatcherTests
 			listener.Stop();
 			listener.Close();
 		}
+	}
+}
+
+public class JobDispatcherProbeSuccessJob : IJob
+{
+	public Task Execute(IJobExecutionContext context)
+	{
+		DbScoped.SugarScope.GetConnectionScope("0").Ado.ExecuteCommand("UPDATE job_probe SET Val = 'done' WHERE Id = 1");
+		return Task.CompletedTask;
 	}
 }

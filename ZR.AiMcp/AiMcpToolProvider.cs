@@ -75,7 +75,7 @@ namespace ZR.AiMcp
             if (_registeredRoutes == null || !_registeredRoutes.TryGetValue(toolName ?? string.Empty, out var registered))
             {
                 return McpToolCatalog.IsMcpToolName(options, toolName)
-                    ? AiToolExecResult.Error("该 MCP 工具未在当前请求中注册，请重新发起对话。")
+                    ? AiToolExecResult.Error("该 MCP 工具当前不可用，请重新发起对话。")
                     : null;
             }
 

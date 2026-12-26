@@ -367,7 +367,31 @@ namespace ZR.AiMcp
 
             if (!obj.ContainsKey("type")) obj["type"] = "object";
             if (!obj.ContainsKey("properties")) obj["properties"] = new JsonObject();
+            SanitizeParameters(obj);
             return obj;
+        }
+
+        /// <summary>
+        /// 清洗模型 function calling 不接受的 schema 元字段，保留 properties/required/$defs 等结构与约束。
+        /// </summary>
+        private static void SanitizeParameters(JsonNode node)
+        {
+            if (node is JsonObject obj)
+            {
+                obj.Remove("$schema");
+                obj.Remove("additionalProperties");
+                foreach (var pair in obj)
+                {
+                    if (pair.Value != null) SanitizeParameters(pair.Value);
+                }
+            }
+            else if (node is JsonArray array)
+            {
+                foreach (var item in array)
+                {
+                    if (item != null) SanitizeParameters(item);
+                }
+            }
         }
 
         private static JsonObject EmptySchema() => new()

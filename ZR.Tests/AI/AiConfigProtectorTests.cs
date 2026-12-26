@@ -134,9 +134,9 @@ namespace ZR.Tests
 		{
 			using JsonDocument jsonDocument = JsonDocument.Parse(AiConfigMasking.MaskSecrets("{\"Provider\":\"qwen\",\"ApiKey\":\"sk-abcdef123456\",\"password\":\"pwd\",\"Token\":\"tok-1234567890\",\"MaxTokens\":1024,\"Model\":\"qwen-turbo\"}"));
 			JsonElement rootElement = jsonDocument.RootElement;
-			Assert.Equal("****3456", rootElement.GetProperty("ApiKey").GetString());
+			Assert.Equal("****", rootElement.GetProperty("ApiKey").GetString());
 			Assert.Equal("****", rootElement.GetProperty("password").GetString());
-			Assert.Equal("****7890", rootElement.GetProperty("Token").GetString());
+			Assert.Equal("****", rootElement.GetProperty("Token").GetString());
 			Assert.Equal(1024, rootElement.GetProperty("MaxTokens").GetInt32());
 			Assert.Equal("qwen-turbo", rootElement.GetProperty("Model").GetString());
 		}
@@ -144,7 +144,8 @@ namespace ZR.Tests
 		[Theory]
 		[InlineData(new object[] { "sk-abc", "****" })]
 		[InlineData(new object[] { "12345678", "****" })]
-		[InlineData(new object[] { "123456789", "****6789" })]
+		[InlineData(new object[] { "123456789", "****" })]
+		[InlineData(new object[] { "123456789012345678901234567890", "123456789012****7890" })]
 		[InlineData(new object[] { "", "" })]
 		[InlineData(new object[] { null, null })]
 		public void 单值掩码规则(string value, string expected)
@@ -229,6 +230,7 @@ namespace ZR.Tests
 		[Theory]
 		[InlineData(new object[] { "****1234", true })]
 		[InlineData(new object[] { "****", true })]
+		[InlineData(new object[] { "123456789012****7890", true })]
 		[InlineData(new object[] { "sk-1234", false })]
 		[InlineData(new object[] { "", false })]
 		[InlineData(new object[] { null, false })]

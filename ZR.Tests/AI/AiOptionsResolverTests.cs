@@ -157,6 +157,7 @@ public class AiOptionsResolverTests
 		aiConfigTestHost.UseEnvironment("Production").UseFileConfiguration(FileSettings("db")).UseServices((IServiceCollection s) =>
 		{
 			s.AddSingleton((IAiConfigStore)store);
+			s.AddSingleton((IAiProviderStore)new FakeAiProviderStore());
 		});
 		AiOptions aiOptions = AiOptionsResolver.Get();
 		Assert.Equal("file-model", aiOptions.Model);

@@ -378,6 +378,8 @@ namespace ZR.Workflow.Service
             // ② 其它节点（并行兄弟分支的 NodeOrder 可能小于目标节点）的在途待办一并作废：
             //    回退后活动集只剩目标节点，若这些 Pending/Waiting 保留，会变成"活动集里没有、却仍可被审批"的孤儿待办；
             //    审批命中后 AdvanceToNext 因节点不在活动集被并发去重短路，流程会卡在汇聚/后续节点。
+            //    另外，低于目标节点序号的并行兄弟若已产生驳回票（Done+Reject），不清理会在重跑汇聚时
+            //    被 IsNodeComplete 判为未通过，导致并行分组永远等待；这些旧驳回票同样作废。
             var now = DateTime.Now;
             var orphanRows = Context.Updateable<WfFlowTask>()
                 .SetColumns(t => new WfFlowTask
@@ -387,7 +389,8 @@ namespace ZR.Workflow.Service
                     HandleTime = now
                 })
                 .Where(t => t.InstanceId == instance.InstanceId
-                    && (t.Status == (int)WfTaskStatus.Pending || t.Status == (int)WfTaskStatus.Waiting))
+                    && (t.Status == (int)WfTaskStatus.Pending || t.Status == (int)WfTaskStatus.Waiting
+                        || (t.Status == (int)WfTaskStatus.Done && t.Action == (int)WfAction.Reject)))
                 .ExecuteCommand();
             if (orphanRows > 0)
                 logger.Info($"回退作废在途待办：InstanceId={instance.InstanceId} 数量={orphanRows}");

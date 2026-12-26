@@ -26,7 +26,7 @@ namespace ZR.Tests
 			try
 			{
 				ResetConfig(new Dictionary<string, string>());
-				Assert.Equal("0", "0");
+				Assert.Equal("0", App.SystemDbConfigId);
 				Assert.Equal("0", App.BizMainDbConfigId);
 				Assert.Equal("0", App.MainDbConfigId);
 			}
@@ -37,7 +37,7 @@ namespace ZR.Tests
 		}
 
 		[Fact]
-		public void 系统库与业务主库可分离配置()
+		public void 系统库固定0_业务主库可由BizMainDb独立配置()
 		{
 			IConfiguration configuration = InternalApp.Configuration;
 			try
@@ -45,11 +45,12 @@ namespace ZR.Tests
 				ResetConfig(new Dictionary<string, string>
 				{
 					{ "SystemDb", "7" },
-					{ "MainDb", "3" }
+					{ "MainDb", "3" },
+					{ "BizMainDb", "5" }
 				});
-				Assert.Equal("7", "0");
-				Assert.Equal("3", App.BizMainDbConfigId);
-				Assert.Equal("7", App.MainDbConfigId);
+				Assert.Equal("0", App.SystemDbConfigId);
+				Assert.Equal("0", App.MainDbConfigId);
+				Assert.Equal("5", App.BizMainDbConfigId);
 			}
 			finally
 			{
@@ -70,7 +71,7 @@ namespace ZR.Tests
 					{ "SystemDb", "7" },
 					{ "MainDb", "3" }
 				});
-				Assert.Equal("7", App.GetCurrentTenantId());
+				Assert.Equal("0", App.GetCurrentTenantId());
 			}
 			finally
 			{
@@ -86,7 +87,7 @@ namespace ZR.Tests
 			try
 			{
 				ResetConfig(new Dictionary<string, string> { { "MainDb", "3" } });
-				Assert.Equal("0", "0");
+				Assert.Equal("0", App.SystemDbConfigId);
 				Assert.Equal("3", App.BizMainDbConfigId);
 			}
 			finally
@@ -105,7 +106,7 @@ namespace ZR.Tests
 			SqlSugarScope sqlSugarScope = null;
 			try
 			{
-				sqlSugarScope = (DbScoped.SugarScope = NewScope(files, "0", "2", "3", "9"));
+				sqlSugarScope = (DbScoped.SugarScope = NewScope(files, "0", "3", "9"));
 				ResetConfig(new Dictionary<string, string>
 				{
 					{ "TenantSettings:UseTenant", "true" },
@@ -117,11 +118,11 @@ namespace ZR.Tests
 				BaseRepository<SaasTestBizEntity> baseRepository2 = new BaseRepository<SaasTestBizEntity>();
 				BaseRepository<SaasTestTenantEntity> baseRepository3 = new BaseRepository<SaasTestTenantEntity>();
 				BaseRepository<SysFile> baseRepository4 = new BaseRepository<SysFile>();
-				Assert.Equal("2", baseRepository.Context.CurrentConnectionConfig.ConfigId);
+				Assert.Equal("0", baseRepository.Context.CurrentConnectionConfig.ConfigId);
 				Assert.Equal("3", baseRepository2.Context.CurrentConnectionConfig.ConfigId);
 				Assert.Equal("9", baseRepository3.Context.CurrentConnectionConfig.ConfigId);
-				Assert.Equal("2", baseRepository4.Context.CurrentConnectionConfig.ConfigId);
-				sqlSugarScope.GetConnectionScope("2").CodeFirst.InitTables(typeof(SaasTestSystemEntity));
+				Assert.Equal("0", baseRepository4.Context.CurrentConnectionConfig.ConfigId);
+				sqlSugarScope.GetConnectionScope("0").CodeFirst.InitTables(typeof(SaasTestSystemEntity));
 				sqlSugarScope.GetConnectionScope("3").CodeFirst.InitTables(typeof(SaasTestBizEntity));
 				sqlSugarScope.GetConnectionScope("9").CodeFirst.InitTables(typeof(SaasTestTenantEntity));
 				baseRepository.Insertable(new SaasTestSystemEntity
@@ -139,7 +140,7 @@ namespace ZR.Tests
 					Id = 1L,
 					Name = "tenant"
 				}).ExecuteCommand();
-				Assert.Equal(1, sqlSugarScope.GetConnectionScope("2").Queryable<SaasTestSystemEntity>().Count());
+				Assert.Equal(1, sqlSugarScope.GetConnectionScope("0").Queryable<SaasTestSystemEntity>().Count());
 				Assert.Equal(1, sqlSugarScope.GetConnectionScope("3").Queryable<SaasTestBizEntity>().Count());
 				Assert.Equal(1, sqlSugarScope.GetConnectionScope("9").Queryable<SaasTestTenantEntity>().Count());
 			}
@@ -162,13 +163,13 @@ namespace ZR.Tests
 			SqlSugarScope sqlSugarScope = null;
 			try
 			{
-				sqlSugarScope = (DbScoped.SugarScope = NewScope(files, "0", "2", "3"));
+				sqlSugarScope = (DbScoped.SugarScope = NewScope(files, "0", "3"));
 				ResetConfig(new Dictionary<string, string>
 				{
 					{ "SystemDb", "2" },
 					{ "MainDb", "3" }
 				});
-				Assert.Equal("2", new BaseRepository<SaasTestSystemEntity>().Context.CurrentConnectionConfig.ConfigId);
+				Assert.Equal("0", new BaseRepository<SaasTestSystemEntity>().Context.CurrentConnectionConfig.ConfigId);
 				Assert.Equal("3", new BaseRepository<SaasTestBizEntity>().Context.CurrentConnectionConfig.ConfigId);
 				Assert.Equal("0", new BaseRepository<SysFile>().Context.CurrentConnectionConfig.ConfigId);
 			}

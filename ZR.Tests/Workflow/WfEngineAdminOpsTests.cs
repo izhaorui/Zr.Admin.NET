@@ -120,7 +120,9 @@ public class WfEngineAdminOpsTests
 	public async Task AdminReassign_节点无未完成任务_抛无可改派()
 	{
 		var (id, node1) = StartRunning();
-		Assert.Contains("无可改派", (await Assert.ThrowsAsync<CustomException>(() => _engine.AdminReassign(id, node1 + 999999, _db.Uid("wangwu"), _db.Uid("admin"), "x"))).Message);
+		long flowId = _db.Db.Queryable<WfFlowNode>().Where((WfFlowNode n) => n.NodeId == node1).Select((WfFlowNode n) => n.FlowId).First();
+		long node2 = _db.Db.Queryable<WfFlowNode>().Where((WfFlowNode n) => n.FlowId == flowId && n.NodeId != node1).Select((WfFlowNode n) => n.NodeId).First();
+		Assert.Contains("无可改派", (await Assert.ThrowsAsync<CustomException>(() => _engine.AdminReassign(id, node2, _db.Uid("wangwu"), _db.Uid("admin"), "x"))).Message);
 	}
 
 	[Fact]

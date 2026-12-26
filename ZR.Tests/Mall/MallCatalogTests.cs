@@ -24,12 +24,7 @@ public class MallCatalogTests
 	public void 商品编辑_字段白名单_请求体越权字段不被写入()
 	{
 		long pid = MallTestSupport.AddProduct(_db.Db, "白名单商品");
-		(from p in _db.Db.Updateable<Product>().SetColumns((Product p) => new Product
-			{
-				TotalSalesVolume = 5
-			})
-			where p.ProductId == pid
-			select p).ExecuteCommand();
+		long skuId = MallTestSupport.AddSku(_db.Db, pid, 10m, 5, salesVolume: 5);
 		ProductService productService = new ProductService(new SkusService(), new ProductSpecService());
 		ProductDto dto = new ProductDto
 		{
@@ -37,7 +32,17 @@ public class MallCatalogTests
 			ProductName = "白名单商品-改名",
 			IsDelete = 1,
 			TotalSalesVolume = 999,
-			Skus = new List<SkusDto>(),
+			Skus = new List<SkusDto>
+			{
+				new SkusDto
+				{
+					SkuId = skuId,
+					ProductId = pid,
+					Price = 10m,
+					Stock = 5,
+					Specs = new List<ProductSpecGroup>()
+				}
+			},
 			Spec = new List<ProductSpecDto>()
 		};
 		productService.UpdateShoppingProduct(dto);

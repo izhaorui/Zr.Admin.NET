@@ -23,46 +23,53 @@ namespace ZR.Tests
     {
         // 使用临时文件型 SQLite：:memory: 数据库按物理连接隔离，跨 SqlSugar 连接不可见，
         // 而文件库在连接关闭后仍持久化，保证 CodeFirst 建表与后续查询看到同一库。
-        private static readonly string DbPath = Path.Combine(Path.GetTempPath(), "zr_workflow_test.db");
+        // 每个夹具实例使用独立文件，避免同一集合内自行 new WfTestDb 的测试与集合夹具互相删库。
+        private readonly string _dbPath = Path.Combine(Path.GetTempPath(), $"zr_workflow_test_{Guid.NewGuid():N}.db");
 
-        private static readonly List<ConnectionConfig> Configs = new()
+        private readonly List<ConnectionConfig> _configs;
+
+        private static List<ConnectionConfig> CreateConfigs(string dbPath)
         {
-            new ConnectionConfig
+            return new List<ConnectionConfig>
             {
-                ConfigId = "0",
-                DbType = DbType.Sqlite,
-                ConnectionString = $"DataSource={DbPath};Pooling=false;",
-                IsAutoCloseConnection = true,
-                // SQLite 仅允许 INTEGER PRIMARY KEY 使用 AUTOINCREMENT；
-                // 模型自增主键为 long（被映射为 BIGINT），这里在 CodeFirst 时改写为 INTEGER，
-                // 使 SqlSugar 生成合法的 "INTEGER PRIMARY KEY AUTOINCREMENT"。
-                ConfigureExternalServices = new ConfigureExternalServices
+                new ConnectionConfig
                 {
-                    EntityService = (PropertyInfo property, EntityColumnInfo column) =>
+                    ConfigId = "0",
+                    DbType = DbType.Sqlite,
+                    ConnectionString = $"DataSource={dbPath};Pooling=false;",
+                    IsAutoCloseConnection = true,
+                    // SQLite 仅允许 INTEGER PRIMARY KEY 使用 AUTOINCREMENT；
+                    // 模型自增主键为 long（被映射为 BIGINT），这里在 CodeFirst 时改写为 INTEGER，
+                    // 使 SqlSugar 生成合法的 "INTEGER PRIMARY KEY AUTOINCREMENT"。
+                    ConfigureExternalServices = new ConfigureExternalServices
                     {
-                        if (column.IsPrimarykey && column.IsIdentity && property.PropertyType == typeof(long))
+                        EntityService = (PropertyInfo property, EntityColumnInfo column) =>
                         {
-                            // SQLite 仅允许 INTEGER PRIMARY KEY 使用 AUTOINCREMENT
-                            column.DataType = "INTEGER";
-                        }
-                        else if (!column.IsPrimarykey)
-                        {
-                            // 测试库放宽非空约束：CodeFirst 默认会把字符串列建成 NOT NULL，
-                            // 种子插入常带 null，统一改为可空避免约束失败（生产库不受影响）。
-                            column.IsNullable = true;
-                        }
+                            if (column.IsPrimarykey && column.IsIdentity && property.PropertyType == typeof(long))
+                            {
+                                // SQLite 仅允许 INTEGER PRIMARY KEY 使用 AUTOINCREMENT
+                                column.DataType = "INTEGER";
+                            }
+                            else if (!column.IsPrimarykey)
+                            {
+                                // 测试库放宽非空约束：CodeFirst 默认会把字符串列建成 NOT NULL，
+                                // 种子插入常带 null，统一改为可空避免约束失败（生产库不受影响）。
+                                column.IsNullable = true;
+                            }
+                        },
                     },
                 },
-            },
-        };
+            };
+        }
 
         private readonly SqlSugarScope _scope;
 
         public WfTestDb()
         {
-            if (File.Exists(DbPath)) File.Delete(DbPath);
+            if (File.Exists(_dbPath)) File.Delete(_dbPath);
             InternalApp.Configuration = new ConfigurationBuilder().Build();
-            _scope = new SqlSugarScope(Configs);
+            _configs = CreateConfigs(_dbPath);
+            _scope = new SqlSugarScope(_configs);
             DbScoped.SugarScope = _scope;
             _scope.CodeFirst.InitTables(
                 typeof(WfFlowDefinition),
@@ -237,7 +244,7 @@ namespace ZR.Tests
             {
                 foreach (var ext in new[] { "", "-wal", "-shm", "-journal" })
                 {
-                    var p = DbPath + ext;
+                    var p = _dbPath + ext;
                     if (File.Exists(p)) File.Delete(p);
                 }
             }
