@@ -2,7 +2,6 @@
 using Quartz;
 using SqlSugar;
 using ZR.Model.System;
-using ZR.Infrastructure.Helper;
 using ZR.Model.System.Dto;
 using ZR.ServiceCore.AI.IService;
 using ZR.Tasks;
