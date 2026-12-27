@@ -629,6 +629,9 @@ namespace Infrastructure.Model
         /// </summary>
         public int ChatRateLimitPerMinute { get; set; } = 20;
 
+        /// <summary>分钟限流计数失败时拒绝调用；默认 false 保持原有告警放行行为。</summary>
+        public bool ChatRateLimitFailClosed { get; set; }
+
         /// <summary>
         /// 单用户当月累计消耗 token 上限（自然月，每月 1 日重置）；0=不限制。
         /// 兑现配置注释原意：达阈值后拒绝该用户继续发起 AI 对话，直到次月重置。

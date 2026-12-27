@@ -404,7 +404,7 @@ public class AiOptionsResolverTests
 		Assert.Equal("ai_provider", aiOptionsResolution.ProviderSource);
 		Assert.Equal(1, aiOptionsResolution.ProviderCount);
 		Assert.Equal("主渠道", aiOptionsResolution.ActiveProviderName);
-		Assert.Empty(aiOptionsResolution.Warnings);
+		Assert.DoesNotContain(aiOptionsResolution.Warnings, warning => warning.Contains("没有渠道列表"));
 	}
 
 	[Fact]
@@ -426,6 +426,20 @@ public class AiOptionsResolverTests
 		Assert.Equal("ai.json", aiOptionsResolution.ProviderSource);
 		Assert.Contains((IEnumerable<string>)aiOptionsResolution.Warnings, (Predicate<string>)((string x) => x.Contains("库中无")));
 		Assert.Contains((IEnumerable<string>)aiOptionsResolution.Warnings, (Predicate<string>)((string x) => x.Contains("ai_provider")));
+	}
+
+	[Fact]
+	public void 诊断_数据库全局配置没有渠道时提示不能保证回退可用()
+	{
+		using AiConfigTestHost host = new AiConfigTestHost();
+		host.UseEnvironment("Production").UseFileConfiguration(FileSettings("db")).UseServices(services =>
+		{
+			services.AddSingleton<IAiConfigStore>(new FakeAiConfigStore { Json = DbOptions("qwen") });
+			services.AddSingleton<IAiProviderStore>(new FakeAiProviderStore());
+		});
+		var resolution = AiOptionsResolver.Resolve();
+		Assert.Equal("ai_config", resolution.ProviderSource);
+		Assert.Contains(resolution.Warnings, warning => warning.Contains("不能保证回退可用"));
 	}
 
 	[Fact]

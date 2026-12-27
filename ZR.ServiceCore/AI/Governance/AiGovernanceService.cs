@@ -1,5 +1,6 @@
 using Infrastructure;
 using Infrastructure.Attribute;
+using Infrastructure.Cache;
 using Infrastructure.Model;
 using System.Diagnostics;
 using ZR.Infrastructure.AI;
@@ -357,6 +358,14 @@ namespace ZR.ServiceCore.AI.Governance
             var resolved = AiLlmClient.ResolveProvider(options);
             var vision = AiLlmClient.ResolveVisionProvider(options);
             var key = resolved.ApiKey ?? string.Empty;
+            var selected = options.Providers?.FirstOrDefault(x => string.Equals(x?.Provider?.Trim(), resolved.Provider, StringComparison.OrdinalIgnoreCase));
+            var connectionError = AiProviderProfiles.ValidateConnection(resolved.Provider,
+                string.IsNullOrWhiteSpace(options.BaseUrl) ? selected?.BaseUrl : options.BaseUrl,
+                string.IsNullOrWhiteSpace(options.ChatEndpoint) ? selected?.ChatEndpoint : options.ChatEndpoint,
+                string.IsNullOrWhiteSpace(options.Model) ? selected?.Model : options.Model);
+            if (connectionError != null) resolution.Warnings.Add(connectionError);
+            if (!AiLlmClient.AllowsEmptyApiKey(resolved.Provider) && string.IsNullOrWhiteSpace(key))
+                resolution.Warnings.Add("当前生效渠道未配置 API Key，无法调用模型。");
 
             return new AiConfigDiagnosticsDto
             {
@@ -378,6 +387,8 @@ namespace ZR.ServiceCore.AI.Governance
                 VisionProvider = vision.Provider,
                 VisionModel = vision.Model,
                 TimeoutSeconds = options.TimeoutSeconds,
+                GovernanceCache = CacheStore.Default is RedisCacheStore ? "redis" : "memory",
+                ChatRateLimitFailClosed = options.ChatRateLimitFailClosed,
                 Precedence =
                 [
                     "文件层（高→低）：命令行 / 环境变量 > ai.{环境}.json > ai.json",

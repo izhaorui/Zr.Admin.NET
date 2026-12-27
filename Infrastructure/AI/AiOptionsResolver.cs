@@ -1,4 +1,5 @@
 using Infrastructure;
+using Infrastructure.Cache;
 using Infrastructure.Model;
 using Microsoft.Extensions.Logging;
 using System;
@@ -86,6 +87,13 @@ namespace ZR.Infrastructure.AI
             if (databaseEnabled && !providerFromDatabase && !providerReadFailed)
             {
                 warnings.Add("ai_provider 中当前环境没有启用的渠道，本次沿用全局配置中的 Providers；线上请在后台「AI 治理 → 模型渠道」维护。");
+            }
+            if (options?.Enable == true)
+            {
+                if (databaseEnabled && !providerFromDatabase && (options.Providers == null || options.Providers.Count == 0))
+                    warnings.Add("当前全局配置没有渠道列表，将使用顶层字段或厂商默认值；请检查地址、模型和密钥，不能保证回退可用。");
+                if (string.Equals(environment, "Production", StringComparison.OrdinalIgnoreCase) && CacheStore.Default is not RedisCacheStore)
+                    warnings.Add("AI 治理使用进程内缓存：限流、并发与在途额度仅在当前实例内生效；多实例部署请配置共享 Redis。");
             }
 
             var resolution = new AiOptionsResolution

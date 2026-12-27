@@ -129,6 +129,24 @@ namespace ZR.Infrastructure.AI
             return Known.TryGetValue(Normalize(provider), out var profile) ? profile : Unknown;
         }
 
+        /// <summary>是否具有本厂商专用的内置连接默认值。</summary>
+        public static bool HasConnectionDefaults(string provider)
+        {
+            var name = Normalize(provider);
+            return name is "openai" or "qwen" or "deepseek" or "ollama";
+        }
+
+        /// <summary>校验渠道管理操作，避免未知厂商意外回退到 OpenAI 地址。</summary>
+        public static string ValidateConnection(string provider, string baseUrl, string endpoint, string model)
+        {
+            if (string.IsNullOrWhiteSpace(provider)) return "请填写厂商标识";
+            if (HasConnectionDefaults(provider)) return null;
+            if (string.IsNullOrWhiteSpace(baseUrl)) return "该厂商没有专用默认地址，请填写 OpenAI 兼容接口 BaseUrl";
+            if (string.IsNullOrWhiteSpace(endpoint)) return "该厂商没有专用默认端点，请填写 Chat 端点";
+            if (string.IsNullOrWhiteSpace(model)) return "该厂商没有专用默认模型，请填写模型名";
+            return null;
+        }
+
         private static string Normalize(string provider) => (provider ?? string.Empty).Trim().ToLowerInvariant();
     }
 }

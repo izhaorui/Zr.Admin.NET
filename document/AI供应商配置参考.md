@@ -8,7 +8,15 @@
 - 顶层 `ApiKey`、`Model`、`VisionModel` 非空时**覆盖**分项同名值；`TimeoutSeconds` 相反，**分项优先**，顶层为全局默认。
 - 已在能力表 [AiProviderProfile.cs](../Infrastructure/AI/AiProviderProfile.cs) 登记的厂商中，`openai` / `deepseek` / `qwen` / `ollama` 可省略 `BaseUrl`、`ChatEndpoint`、`Model`，运行时取内置默认值（如 `qwen` 默认模型为 `qwen-turbo`，建议仍显式写 `Model`）；`bigmodel` 只登记了协议差异，地址与模型必须显式配置。
 - 未登记的厂商按 OpenAI 标准协议处理（不下发 `stream_options` 等扩展字段），`BaseUrl`、`ChatEndpoint`、`Model` 需显式配置。
+- 后台新增、编辑或测试渠道时，除 `openai` / `deepseek` / `qwen` / `ollama` 外，须显式填写地址、端点和模型；已有缺项渠道再次保存或测试前需补齐。模型列表拉取不要求先填模型。渠道标识不代表支持厂商原生协议，端点须兼容 OpenAI Chat Completions。
 - 看图：目标厂商 = `VisionProvider`（未配置则同文本 `Provider`），模型取分项 `VisionModel`；顶层 `VisionModel` / `VisionBaseUrl` / `VisionApiKey` 等可覆盖。不支持多模态的厂商不要配 `VisionModel`。
+
+### 运行诊断与治理
+
+- 在「AI 治理 → 健康检查」查看实际生效的配置策略、环境、全局及渠道来源、当前模型和回退告警。数据库渠道不可用时，全局配置未必包含 `Providers`，应检查当前地址、模型及密钥并测试连接。
+- 多实例须使用共享 Redis 才能跨实例共享 AI 限流、并发与在途额度；显示 Redis 仅代表连接对象已初始化，不代表实时连通。未配置时使用进程内缓存，仅提供单实例语义。
+- `AiOptions.ChatRateLimitFailClosed` 默认 `false`：分钟限流计数失败时记录告警并放行；设为 `true` 时拒绝 AI 助手调用并记治理拒绝。限流关闭（`ChatRateLimitPerMinute=0`）时此开关不生效。多实例仍需共享 Redis，严格模式不替代共享缓存。
+- 知识库与 MCP 采用系统级连接凭据；权限未配置时可能对所有可使用 AI 的用户开放。生产环境应配置工具级和知识库/服务器级权限，并由管理员确认外部服务的租户隔离、数据授权和敏感信息处理。
 
 ## 2. 供应商速查
 

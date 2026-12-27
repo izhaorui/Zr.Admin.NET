@@ -12,6 +12,7 @@
     "MaxStreamDurationSeconds": 600,
     "DefaultUserTotalTokens": 2000000,
     "ChatRateLimitPerMinute": 20,
+    // 可选：ChatRateLimitFailClosed=true 时限流计数异常拒绝调用；默认 false 告警放行。多实例需共享 Redis。
     // 附件域名白名单（SSRF / 内网信息泄露防护）：不配置=不限制，显式空数组同样是不限制。
     // 生产建议按实际附件域名填上："AttachmentDownloadAllowedHosts": ["upload.example.com"]
     // 渠道真相在 ai_provider 表：启用数据库配置后本段被整份替换，线上请到后台「AI 治理 → 模型渠道」维护。

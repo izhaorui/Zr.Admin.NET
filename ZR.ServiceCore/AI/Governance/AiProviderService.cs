@@ -53,13 +53,22 @@ namespace ZR.ServiceCore.AI.Governance
                 .OrderBy(x => x.Id)
                 .ToPageList(pageNum, pageSize, ref total);
 
-            return new PagedInfo<AiProviderListDto>
+            var statusCounts = Context.Queryable<AiProvider>()
+                .Where(x => x.Environment == environment || x.Environment == "*")
+                .GroupBy(x => x.Status)
+                .Select(x => new { Status = x.Status, Count = SqlFunc.AggregateCount(x.Id) })
+                .ToList();
+
+            var result = new PagedInfo<AiProviderListDto>
             {
                 PageIndex = pageNum,
                 PageSize = pageSize,
                 TotalNum = total,
                 Result = rows.Select(ToDto).ToList()
             };
+            result.Extra["enabled"] = statusCounts.FirstOrDefault(x => x.Status == 0)?.Count ?? 0;
+            result.Extra["disabled"] = statusCounts.FirstOrDefault(x => x.Status == 1)?.Count ?? 0;
+            return result;
         }
 
         public AiProviderListDto Get(long id)
@@ -77,6 +86,8 @@ namespace ZR.ServiceCore.AI.Governance
             var name = (input.Name ?? string.Empty).Trim();
             if (provider.Length == 0) throw new CustomException("厂商标识不能为空");
             if (name.Length == 0) throw new CustomException("渠道名不能为空");
+            var connectionError = AiProviderProfiles.ValidateConnection(provider, input.BaseUrl, input.ChatEndpoint, input.Model);
+            if (connectionError != null) throw new CustomException(connectionError);
 
             var entity = input.Id > 0
                 ? LoadOwned(input.Id)
@@ -236,6 +247,12 @@ namespace ZR.ServiceCore.AI.Governance
                 result.Message = "请填写模型名";
                 return result;
             }
+            var connectionError = AiProviderProfiles.ValidateConnection(provider, input.BaseUrl, input.ChatEndpoint, model);
+            if (connectionError != null)
+            {
+                result.Message = connectionError;
+                return result;
+            }
 
             if (!TryResolveApiKey(input, out var apiKey, out var keyError))
             {
@@ -324,6 +341,12 @@ namespace ZR.ServiceCore.AI.Governance
             if (provider is "azure" or "azureopenai")
             {
                 result.Message = "Azure OpenAI 按部署名调用，不提供模型列表接口，请手工填写模型名";
+                return result;
+            }
+            var connectionError = AiProviderProfiles.ValidateConnection(provider, input.BaseUrl, input.ChatEndpoint, "models");
+            if (connectionError != null)
+            {
+                result.Message = connectionError;
                 return result;
             }
 

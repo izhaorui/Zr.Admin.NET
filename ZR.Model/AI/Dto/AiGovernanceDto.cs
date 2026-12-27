@@ -129,6 +129,10 @@ namespace ZR.Model.AI.Dto
         public string VisionModel { get; set; }
         public int TimeoutSeconds { get; set; }
 
+        /// <summary>治理缓存后端；Redis 表示已初始化，不代表实时连通。</summary>
+        public string GovernanceCache { get; set; }
+        public bool ChatRateLimitFailClosed { get; set; }
+
         /// <summary>合并优先级说明（从高到低），排查时直接看这里。</summary>
         public List<string> Precedence { get; set; } = new();
 

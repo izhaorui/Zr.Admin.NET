@@ -142,9 +142,9 @@ namespace ZR.ServiceCore.AI.Governance
 
             // 分钟限流：CacheStore 原子计数（Redis 下为网络调用），本身即原子，不必占锁区，尽早拒绝。
             if (scene == AiSceneCatalog.AiChat && userId > 0
-                && !TryAcquireChatRateSlot(tenantId, userId, now, out var rateMessage))
+                && !TryAcquireChatRateSlot(CacheStore.Default, Options, tenantId, userId, now, out var rateMessage, out var rateUnavailable))
             {
-                await RejectAsync(lease, "minute_calls", rateMessage);
+                await RejectAsync(lease, rateUnavailable ? "governance_unavailable" : "minute_calls", rateMessage);
             }
 
             // 额度用量预读：DB 查询先于预留完成，预留本身为跨实例原子加减，故预读不需要放进任何全局闸门。
@@ -583,20 +583,28 @@ namespace ZR.ServiceCore.AI.Governance
         /// <summary>
         /// 尝试占用一个分钟限流额度：基于 CacheStore 原子自增，超过上限返回 false。
         /// RedisServer:open=1 时为跨节点全局计数，否则自动回落进程内内存（单实例语义）。
-        /// 计数异常时放行（fail-open），避免缓存抖动熔断全部对话。
+        /// 计数异常时按 ChatRateLimitFailClosed 决定拒绝或告警放行。
         /// </summary>
-        private bool TryAcquireChatRateSlot(string tenantId, long userId, DateTime now, out string message)
+        internal static bool TryAcquireChatRateSlot(ICache cache, AiOptions options, string tenantId, long userId, DateTime now, out string message, out bool unavailable)
         {
             message = null;
-            var limit = Options.ChatRateLimitPerMinute;
+            unavailable = false;
+            var limit = options.ChatRateLimitPerMinute;
             if (limit <= 0) return true;
             long count;
             try
             {
-                count = CacheStore.Default.Increment(ChatRateKey(tenantId, userId, now), ChatRateWindowExpireMinutes);
+                count = cache.Increment(ChatRateKey(tenantId, userId, now), ChatRateWindowExpireMinutes);
             }
             catch (Exception ex)
             {
+                if (options.ChatRateLimitFailClosed)
+                {
+                    Logger.Warn(ex, $"AI 分钟限流计数失败，本次拒绝 tenantId={tenantId} userId={userId}");
+                    message = "AI 限流服务暂不可用，请稍后重试";
+                    unavailable = true;
+                    return false;
+                }
                 Logger.Warn(ex, $"AI 分钟限流计数失败，本次放行 tenantId={tenantId} userId={userId}");
                 return true;
             }
