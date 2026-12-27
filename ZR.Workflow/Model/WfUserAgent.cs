@@ -43,6 +43,6 @@ namespace ZR.Workflow.Model
 
         /// <summary>备注</summary>
         [SugarColumn(Length = 200, IsNullable = true)]
-        public string Remark { get; set; }
+        public new string Remark { get; set; }
     }
 }

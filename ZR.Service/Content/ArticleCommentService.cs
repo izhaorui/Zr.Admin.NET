@@ -4,7 +4,6 @@ using Infrastructure.Cache;
 using Infrastructure.Extensions;
 using ZR.Model.Content;
 using ZR.Model.Content.Dto;
-using ZR.Model.social;
 using ZR.Model.System;
 using ZR.Repository;
 using ZR.Service.Content.IService;
@@ -515,7 +514,7 @@ namespace ZR.Service.Content
         }
 
         /// <summary>
-        /// 置顶评论（top 为当前置顶值，<=0 表示置顶、>0 表示取消置顶）
+        /// 置顶评论（top 为当前置顶值，小于等于 0 表示置顶、大于 0 表示取消置顶）
         /// </summary>
         /// <param name="commentId">评论ID</param>
         /// <param name="top">当前置顶时间戳</param>

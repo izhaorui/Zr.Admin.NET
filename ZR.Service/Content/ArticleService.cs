@@ -411,6 +411,7 @@ namespace ZR.Service.Content
         /// 置顶文章
         /// </summary>
         /// <param name="model"></param>
+        /// <param name="ownerUserId">前台传当前登录用户：只允许改本人内容；后台管理传 null（由接口权限控制）</param>
         /// <returns></returns>
         public int TopArticle(Article model, long? ownerUserId = null)
         {
