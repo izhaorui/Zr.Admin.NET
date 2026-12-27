@@ -7,6 +7,7 @@ using Xunit;
 using ZR.Admin.WebApi.Controllers;
 using ZR.Admin.WebApi.Controllers.Content;
 using ZR.Admin.WebApi.Controllers.System;
+using ZR.Infrastructure.Attribute;
 using ZR.Mall.Controllers;
 using ZR.ServiceCore.Middleware;
 

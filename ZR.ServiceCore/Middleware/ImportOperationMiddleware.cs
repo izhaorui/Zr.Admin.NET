@@ -1,9 +1,8 @@
 using Infrastructure;
-using Infrastructure.Attribute;
-using Infrastructure.Enums;
 using Infrastructure.Model;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
+using ZR.Infrastructure.Attribute;
 
 namespace ZR.ServiceCore.Middleware
 {
