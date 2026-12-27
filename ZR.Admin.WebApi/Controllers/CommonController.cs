@@ -154,7 +154,7 @@ namespace ZR.Admin.WebApi.Controllers
             if (file == null) throw new CustomException(ResultCode.PARAM_ERROR, "上传文件不能为空");
             SysFile sysfile = new();
             IFormFile formFile = file;
-            string fileExt = Path.GetExtension(formFile.FileName);//文件后缀
+            string fileExt = ServiceCore.Services.SysFileService.GetSafeFileExt(formFile.FileName);//文件后缀（已去除路径与尾部点，防绕过）
             double fileSize = Math.Round(formFile.Length / 1024.0, 2);//文件大小KB
 
             // 危险扩展名由代码级黑名单统一拦截，不区分大小写（服务层还有一次同类校验兜底）

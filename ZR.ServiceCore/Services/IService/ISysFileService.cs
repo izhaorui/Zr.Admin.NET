@@ -21,8 +21,11 @@ namespace ZR.ServiceCore.Services
         /// <param name="rootPath"></param>
         /// <param name="userName"></param>
         /// <param name="dto"></param>
+        /// <param name="allowedExt">显式白名单（如头像仅允许图片），为空时使用 Upload.AllowedExt</param>
+        /// <param name="maxSizeBytes">调用方额外指定的更小单文件上限，0 表示不额外限制</param>
+        /// <param name="forceSignatureCheck">是否忽略全局开关强制执行魔数校验</param>
         /// <returns>文件对象</returns>
-        Task<SysFile> SaveFileToLocal(string rootPath, UploadDto dto, string userName, IFormFile formFile);
+        Task<SysFile> SaveFileToLocal(string rootPath, UploadDto dto, string userName, IFormFile formFile, string[] allowedExt = null, long maxSizeBytes = 0, bool forceSignatureCheck = false);
         
         /// <summary>
         /// 上传文件到对象存储(OSS)

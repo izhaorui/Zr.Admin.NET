@@ -197,21 +197,23 @@ namespace ZR.Admin.WebApi.Controllers.Content
         /// </summary>
         [HttpPost("importData")]
         [Consumes("multipart/form-data")]
+        [RequestSizeLimit(6 * 1024 * 1024)]
         [ActionPermissionFilter(Permission = "system:article:import")]
         [Log(Title = "文章导入", BusinessType = BusinessType.IMPORT, IsSaveRequestData = false)]
         public IActionResult ImportData(IFormFile file)
         {
-            if (file == null || file.Length <= 0)
-            {
-                return ToResponse(ResultCode.FAIL, "请上传导入文件");
-            }
+            var fileError = ValidateImportFile(file);
+            if (fileError != null) return ToResponse(ResultCode.FAIL, fileError);
 
             List<ArticleImportDto> list;
             using (var stream = file.OpenReadStream())
             {
-                list = stream.Query<ArticleImportDto>(startCell: "A1")
-                    .Where(x => !string.IsNullOrWhiteSpace(x.Title) || !string.IsNullOrWhiteSpace(x.Content))
-                    .ToList();
+                var rows = stream.Query<ArticleImportDto>(startCell: "A1")
+                    .Where(x => !string.IsNullOrWhiteSpace(x.Title) || !string.IsNullOrWhiteSpace(x.Content));
+                if (!TryReadImportRows(rows, out list))
+                {
+                    return ToResponse(ResultCode.FAIL, $"单次导入不能超过 {ImportMaxRows} 行");
+                }
             }
 
             if (list.Count <= 0)

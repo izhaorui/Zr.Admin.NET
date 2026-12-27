@@ -173,15 +173,22 @@ namespace ZR.Admin.WebApi.Controllers
         /// <returns></returns>
         [HttpPost("importData")]
         [Consumes("multipart/form-data")]
+        [RequestSizeLimit(6 * 1024 * 1024)]
         [Log(Title = "多语言设置导入", BusinessType = BusinessType.IMPORT, IsSaveRequestData = false, IsSaveResponseData = true)]
         [ActionPermissionFilter(Permission = "system:lang:import")]
         public IActionResult ImportData(IFormFile file)
         {
+            var fileError = ValidateImportFile(file);
+            if (fileError != null) return ToResponse(ResultCode.FAIL, fileError);
+
             List<CommonLang> list = [];
             var nowTime = DateTime.Now;
             using (var stream = file.OpenReadStream())
             {
-                var rows = stream.Query(startCell: "A2").ToList();
+                if (!TryReadImportRows(stream.Query(startCell: "A2"), out var rows))
+                {
+                    return ToResponse(ResultCode.FAIL, $"单次导入不能超过 {ImportMaxRows} 行");
+                }
 
                 foreach (var item in rows)
                 {
@@ -190,6 +197,7 @@ namespace ZR.Admin.WebApi.Controllers
                     list.Add(new CommonLang() { LangCode = "zh-tw", LangKey = item.A, LangName = item.D, Addtime = nowTime });
                 }
             }
+            if (list.Count == 0) return ToResponse(ResultCode.FAIL, "未读取到有效数据");
 
             return SUCCESS(_CommonLangService.ImportCommonLang(list));
         }

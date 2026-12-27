@@ -590,13 +590,21 @@ namespace ZR.ServiceCore.Services
         /// <returns></returns>
         public (string, object, object) ImportUsers(List<SysUser> users)
         {
-            string defaultPassword = PasswordHasher.Hash(SecurityHelper.Md5("123456"));
             users.ForEach(x =>
             {
                 x.Create_time = DateTime.Now;
-                x.Status = 0;
+                // 导入账号默认停用，避免批量生成可直接登录的弱口令账号；
+                // 密码使用不可预测的随机值，管理员需重置密码后再启用。
+                x.Status = 1;
                 x.DelFlag = DelFlagEnum.Normal;
-                x.Password = defaultPassword;
+                x.Password = PasswordHasher.Hash(SecurityHelper.Md5(Guid.NewGuid().ToString("N")));
+                x.PwdUpdateTime = null;
+                x.UserType = "00";
+                x.TwoFactorEnabled = 0;
+                x.TwoFactorSecret = null;
+                x.TwoFactorBoundAt = null;
+                x.TwoFactorRecoveryCodes = null;
+                x.TwoFactorPreferredMethod = null;
                 x.Remark = x.Remark.IsEmpty() ? "数据导入" : x.Remark;
             });
             var x = Context.Storageable(users)
@@ -608,7 +616,7 @@ namespace ZR.ServiceCore.Services
                 .ToStorage();
             var result = x.AsInsertable.ExecuteCommand();//插入可插入部分;
 
-            string msg = string.Format(" 插入{0} 更新{1} 错误数据{2} 不计算数据{3} 删除数据{4} 总共{5}",
+            string msg = string.Format(" 插入{0} 更新{1} 错误数据{2} 不计算数据{3} 删除数据{4} 总共{5}；导入用户默认停用，请重置密码后再启用",
                                x.InsertList.Count,
                                x.UpdateList.Count,
                                x.ErrorList.Count,

@@ -473,5 +473,74 @@ namespace Infrastructure.Controllers
 
             return (sFileName, fullPath);
         }
+
+        /// <summary>导入文件单文件大小上限（5MB）。</summary>
+        protected const long ImportFileMaxBytes = 5 * 1024 * 1024;
+
+        /// <summary>单次导入最大行数，避免超大 Excel/CSV 展开占用过多内存。</summary>
+        protected const int ImportMaxRows = 1000;
+
+        /// <summary>
+        /// 导入文件通用校验：非空、大小、扩展名白名单与文件头魔数。返回 null 表示通过，否则返回错误提示。
+        /// </summary>
+        protected static string ValidateImportFile(IFormFile file, params string[] allowedExt)
+        {
+            if (file == null || file.Length <= 0)
+            {
+                return "请选择要导入的文件";
+            }
+            if (file.Length > ImportFileMaxBytes)
+            {
+                return $"导入文件不能超过 {ImportFileMaxBytes / 1024 / 1024} MB";
+            }
+
+            var ext = Path.GetExtension(FileUtil.SanitizeFileName(file.FileName)).ToLowerInvariant();
+            var exts = allowedExt is { Length: > 0 } ? allowedExt : [".xlsx", ".xls", ".csv"];
+            if (!exts.Contains(ext, StringComparer.OrdinalIgnoreCase))
+            {
+                return $"仅支持导入 {string.Join("/", exts)} 文件";
+            }
+
+            byte[] head = new byte[8];
+            int read;
+            using (var stream = file.OpenReadStream())
+            {
+                read = stream.Read(head, 0, head.Length);
+            }
+
+            if (ext == ".xlsx")
+            {
+                var ok = read >= 4 && head[0] == 0x50 && head[1] == 0x4B
+                    && (head[2] is 0x03 or 0x05 or 0x07) && (head[3] is 0x04 or 0x06 or 0x08);
+                if (!ok) return "文件内容与扩展名不符";
+            }
+            else if (ext == ".xls")
+            {
+                var ok = read >= 8 && head[0] == 0xD0 && head[1] == 0xCF && head[2] == 0x11 && head[3] == 0xE0
+                    && head[4] == 0xA1 && head[5] == 0xB1 && head[6] == 0x1A && head[7] == 0xE1;
+                if (!ok) return "文件内容与扩展名不符";
+            }
+            else if (ext == ".csv")
+            {
+                if (Array.IndexOf(head, (byte)0, 0, read) >= 0) return "文件内容与扩展名不符";
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// 读取导入行并限制最大行数：超过上限时返回 false 且 result 为 null。
+        /// 使用 Take 截断枚举，避免把整张表一次性读入内存。
+        /// </summary>
+        protected static bool TryReadImportRows<T>(IEnumerable<T> rows, out List<T> result)
+        {
+            result = rows.Take(ImportMaxRows + 1).ToList();
+            if (result.Count > ImportMaxRows)
+            {
+                result = null;
+                return false;
+            }
+            return true;
+        }
     }
 }

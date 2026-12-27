@@ -315,6 +315,9 @@ namespace ZR.Admin.WebApi.Controllers.System
             return SUCCESS(new { description = PasswordPolicyService.GetPolicyDescription() });
         }
 
+        private static readonly string[] AvatarAllowedExt = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"];
+        private const long AvatarMaxBytes = 2 * 1024 * 1024;
+
         /// <summary>
         /// 修改头像
         /// </summary>
@@ -322,21 +325,32 @@ namespace ZR.Admin.WebApi.Controllers.System
         /// <returns></returns>
         [HttpPost("Avatar")]
         [Consumes("multipart/form-data")]
+        [RequestSizeLimit(4 * 1024 * 1024)]
         [ActionPermissionFilter(Permission = "common")]
         [Log(Title = "修改头像", BusinessType = BusinessType.UPDATE, IsSaveRequestData = false)]
         public async Task<IActionResult> Avatar(IFormFile picture)
         {
             long userId = HttpContext.GetUId();
-            if (picture == null) throw new CustomException("请选择文件");
+            if (picture == null || picture.Length <= 0) throw new CustomException(ResultCode.PARAM_ERROR, "请选择文件");
+
+            // 头像只允许常见位图格式：避免任意文件落盘到 wwwroot 形成内容托管 / XML 类存储型 XSS
+            var ext = SysFileService.GetSafeFileExt(picture.FileName);
+            if (!AvatarAllowedExt.Contains(ext, StringComparer.OrdinalIgnoreCase))
+            {
+                throw new CustomException(ResultCode.PARAM_ERROR, "头像仅支持 png/jpg/jpeg/gif/bmp/webp 图片");
+            }
+
             Model.Dto.UploadDto dto = new()
             {
                 FileDir = "avatar",
                 ClassifyType = "avatar",
                 UserName = HttpContext.GetName()
             };
-            SysFile file = await FileService.SaveFileToLocal(hostEnvironment.WebRootPath, dto, dto.UserName, picture);
+            SysFile file = await FileService.SaveFileToLocal(hostEnvironment.WebRootPath, dto, dto.UserName, picture,
+                AvatarAllowedExt, AvatarMaxBytes, forceSignatureCheck: true);
 
-            UserService.UpdatePhoto(new SysUser() { Avatar = file.AccessUrl, UserId = userId });
+            var updated = UserService.UpdatePhoto(new SysUser() { Avatar = file.AccessUrl, UserId = userId });
+            if (updated <= 0) throw new CustomException(ResultCode.FAIL, "头像保存失败，请稍后重试");
             return SUCCESS(new { imgUrl = file.AccessUrl });
         }
     }

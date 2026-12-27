@@ -52,20 +52,28 @@ namespace ZR.ServiceCore.Services
         /// <param name="clasifyType">分类类型</param>
         /// <param name="userName"></param>
         /// <param name="dto"></param>
+        /// <param name="allowedExt">显式白名单（如头像仅允许图片），为空时使用 Upload.AllowedExt</param>
+        /// <param name="maxSizeBytes">调用方额外指定的更小单文件上限，0 表示不额外限制</param>
+        /// <param name="forceSignatureCheck">是否忽略全局开关强制执行魔数校验</param>
         /// <returns></returns>
-        public async Task<SysFile> SaveFileToLocal(string rootPath, UploadDto dto, string userName, string clasifyType, IFormFile formFile)
+        public async Task<SysFile> SaveFileToLocal(string rootPath, UploadDto dto, string userName, string clasifyType, IFormFile formFile, string[] allowedExt = null, long maxSizeBytes = 0, bool forceSignatureCheck = false)
         {
             // FileDir / FileName 都由客户端传入，必须先清洗再拼路径：
             // 否则 fileDir=../../ 或 fileName=..\..\web.config 就能把文件写到 wwwroot 之外，覆盖配置或 DLL。
             var fileDir = FileUtil.SanitizeRelativePath(dto.FileDir);
             // 扩展名只清洗一次，之后的黑名单/白名单/落盘/落库全部用这一个值，
             // 避免"校验用原始扩展名、落盘用清洗后的扩展名"造成 a.png::$DATA 这类绕过。
-            string fileExt = SanitizeFileExt(Path.GetExtension(formFile.FileName));
+            // 注意：不能直接 Path.GetExtension(原始文件名)，"evil.html." 在 .NET 下扩展名为空，
+            // 会导致黑名单被绕过，必须先用 SanitizeFileName 去掉尾部点与空格。
+            string fileExt = GetSafeFileExt(formFile.FileName);
             string realName = FileUtil.SanitizeFileName(formFile.FileName);
-            ValidateFileSize(formFile);
-            ValidateFileExt(fileExt);
-            await ValidateFileSignatureAsync(formFile, fileExt);
+            ValidateFileSize(formFile, maxSizeBytes);
+            ValidateFileExt(fileExt, allowedExt);
+            await ValidateFileSignatureAsync(formFile, fileExt, forceSignatureCheck);
             string fileName = BuildFileName(dto.FileName, fileExt);
+            // 最终文件名再校验一次：防止客户端自定义 fileName 夹带未校验的扩展名
+            //（如原文件名无扩展名，但 fileName 填 evil.html）。
+            ValidateFileExt(GetSafeFileExt(fileName), allowedExt);
 
             string filePath = GetdirPath(fileDir);
             string finalFilePath = Path.GetFullPath(Path.Combine(rootPath, filePath, fileName));
@@ -138,9 +146,9 @@ namespace ZR.ServiceCore.Services
         //{
         //    return await SaveFileToLocal(rootPath, fileName, fileDir, userName, string.Empty, formFile);
         //}
-        public async Task<SysFile> SaveFileToLocal(string rootPath, UploadDto dto, string userName, IFormFile formFile)
+        public async Task<SysFile> SaveFileToLocal(string rootPath, UploadDto dto, string userName, IFormFile formFile, string[] allowedExt = null, long maxSizeBytes = 0, bool forceSignatureCheck = false)
         {
-            return await SaveFileToLocal(rootPath, dto, userName, dto.ClassifyType, formFile);
+            return await SaveFileToLocal(rootPath, dto, userName, dto.ClassifyType, formFile, allowedExt, maxSizeBytes, forceSignatureCheck);
         }
 
         /// <summary>
@@ -158,13 +166,14 @@ namespace ZR.ServiceCore.Services
             var ossProvider = _ossProviderFactory.Get(storeType);
 
             // 与本地存储同一套规则：扩展名统一清洗一次，校验、落库、对象 key 全部用这个值
-            string fileExt = SanitizeFileExt(string.IsNullOrWhiteSpace(file.FileExt) ? Path.GetExtension(formFile.FileName) : file.FileExt);
+            string fileExt = SanitizeFileExt(string.IsNullOrWhiteSpace(file.FileExt) ? GetSafeFileExt(formFile.FileName) : file.FileExt);
             file.FileExt = fileExt;
             file.RealName = FileUtil.SanitizeFileName(string.IsNullOrWhiteSpace(file.RealName) ? formFile.FileName : file.RealName);
             ValidateFileSize(formFile);
             ValidateFileExt(fileExt);
             await ValidateFileSignatureAsync(formFile, fileExt);
             file.FileName = BuildFileName(file.FileName, fileExt);
+            ValidateFileExt(GetSafeFileExt(file.FileName));
             file.StorePath = GetdirPath(file.StorePath);
             // MIME 由服务端按扩展名推导，不再直接采信客户端提交的 ContentType
             file.FileType = GetMimeType(fileExt);
@@ -335,14 +344,21 @@ namespace ZR.ServiceCore.Services
 
         /// <summary>
         /// 单文件大小校验：Upload.MaxSize（MB）。0 或未配置表示不限制（仍受 requestLimitSize 请求体上限约束）。
+        /// maxSizeBytes 为调用方额外指定的更小上限（如头像 2MB）。
         /// 原先只有阿里云/S3 分支各查各的 MaxSize，本地存储完全没有单文件上限。
         /// </summary>
-        private void ValidateFileSize(IFormFile formFile)
+        private void ValidateFileSize(IFormFile formFile, long maxSizeBytes = 0)
         {
-            var maxMb = OptionsSetting?.Upload?.MaxSize ?? 0;
-            if (maxMb > 0 && formFile.Length > maxMb * 1024L * 1024L)
+            var configuredLimit = (OptionsSetting?.Upload?.MaxSize ?? 0) * 1024L * 1024L;
+            var limit = configuredLimit;
+            if (maxSizeBytes > 0 && (limit <= 0 || maxSizeBytes < limit))
             {
-                throw Reject($"上传失败，文件不能超过 {maxMb} MB", $"{formFile.FileName} 长度={formFile.Length}");
+                limit = maxSizeBytes;
+            }
+            if (limit > 0 && formFile.Length > limit)
+            {
+                var limitMb = limit / 1024d / 1024d;
+                throw Reject($"上传失败，文件不能超过 {limitMb:0.##} MB", $"{formFile.FileName} 长度={formFile.Length}");
             }
         }
 
@@ -361,8 +377,19 @@ namespace ZR.ServiceCore.Services
             ".exe", ".bat", ".cmd", ".com",
             ".jar", ".war",
             ".cshtml", ".razor", ".htaccess", ".htpasswd",
-            ".html", ".htm", ".xhtml", ".svg", ".svgz", ".js", ".mjs"
+            ".html", ".htm", ".xhtml", ".svg", ".svgz", ".js", ".mjs",
+            // XML / XSLT 系列可被浏览器按文档渲染（XHTML 命名空间内可执行脚本），同样禁止落盘到静态目录
+            ".xml", ".xsd", ".xsl", ".xslt", ".mhtml"
         };
+
+        /// <summary>
+        /// 从原始文件名提取并清洗扩展名：先去掉路径与首尾点/空格，避免 "evil.html." 得到空扩展名绕过黑名单。
+        /// </summary>
+        public static string GetSafeFileExt(string fileName)
+        {
+            var safeName = FileUtil.SanitizeFileName(fileName);
+            return SanitizeFileExt(Path.GetExtension(safeName));
+        }
 
         /// <summary>
         /// 是否为禁止上传的危险扩展名（不区分大小写）。
@@ -374,11 +401,11 @@ namespace ZR.ServiceCore.Services
         }
 
         /// <summary>
-        /// 扩展名校验：先强制黑名单（代码级），再白名单（Upload.AllowedExt，空则不启用）。
+        /// 扩展名校验：先强制黑名单（代码级），再白名单（显式传入或 Upload.AllowedExt，空则不启用）。
         /// 均不区分大小写（原先 ".php" 拦不住 ".PHP"）。
         /// 放在服务层，让本地 / OSS 两条链路以及所有调用方都受同一规则约束。
         /// </summary>
-        private void ValidateFileExt(string fileExt)
+        private void ValidateFileExt(string fileExt, string[] allowedExt = null)
         {
             var ext = fileExt?.Trim().ToLowerInvariant() ?? string.Empty;
 
@@ -387,10 +414,10 @@ namespace ZR.ServiceCore.Services
                 throw Reject($"上传失败，禁止上传可执行文件类型：{ext}", ext);
             }
 
-            // 白名单：配置了才生效，空数组保持历史行为（只走黑名单），避免挡住 .zip/.docx/.mp4 等业务类型
-            var allowedExt = OptionsSetting?.Upload?.AllowedExt;
-            if (allowedExt is { Length: > 0 }
-                && (ext.Length == 0 || !allowedExt.Contains(ext, StringComparer.OrdinalIgnoreCase)))
+            // 白名单：显式传入优先，否则取配置；配置为空数组时保持历史行为（只走黑名单）
+            var whitelist = allowedExt ?? OptionsSetting?.Upload?.AllowedExt;
+            if (whitelist is { Length: > 0 }
+                && (ext.Length == 0 || !whitelist.Contains(ext, StringComparer.OrdinalIgnoreCase)))
             {
                 throw Reject($"上传失败，不支持的文件类型：{ext}", ext);
             }
@@ -455,11 +482,11 @@ namespace ZR.ServiceCore.Services
 
         /// <summary>
         /// 图片魔数校验：只拦「HTML/脚本改名成图片」这类最廉价的绕过，Upload.CheckFileSignature=false 可关闭。
-        /// 非图片类型不做内容校验，避免误伤业务文件。
+        /// force=true 时忽略全局开关强制执行（如头像上传）。非图片类型不做内容校验，避免误伤业务文件。
         /// </summary>
-        private async Task ValidateFileSignatureAsync(IFormFile formFile, string fileExt)
+        private async Task ValidateFileSignatureAsync(IFormFile formFile, string fileExt, bool force = false)
         {
-            if (OptionsSetting?.Upload?.CheckFileSignature != true)
+            if (!force && OptionsSetting?.Upload?.CheckFileSignature != true)
             {
                 return;
             }

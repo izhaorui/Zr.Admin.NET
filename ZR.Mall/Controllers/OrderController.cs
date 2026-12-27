@@ -253,17 +253,24 @@ namespace ZR.Mall.Controllers
         /// <returns></returns>
         [HttpPost("importData")]
         [Consumes("multipart/form-data")]
+        [RequestSizeLimit(6 * 1024 * 1024)]
         [Log(Title = "批量发货", BusinessType = BusinessType.IMPORT, IsSaveRequestData = false, IsSaveResponseData = true)]
         [ActionPermissionFilter(Permission = "oms:order:ship")]
         public async Task<IActionResult> ImportData(IFormFile file)
         {
-            if (file == null || file.Length <= 0)
-            {
-                return ToResponse(ResultCode.FAIL, "请选择要导入的文件");
-            }
+            var fileError = ValidateImportFile(file);
+            if (fileError != null) return ToResponse(ResultCode.FAIL, fileError);
+
             var resultList = new List<DeliveryExpressDto>();
-            using var stream = file.OpenReadStream();
-            var rows = await stream.QueryAsync<DeliveryExpressDto>(startCell: "A1");
+            List<DeliveryExpressDto> rows;
+            using (var stream = file.OpenReadStream())
+            {
+                if (!TryReadImportRows(stream.Query<DeliveryExpressDto>(startCell: "A1"), out rows))
+                {
+                    return ToResponse(ResultCode.FAIL, $"单次导入不能超过 {ImportMaxRows} 行");
+                }
+            }
+            if (rows.Count == 0) return ToResponse(ResultCode.FAIL, "未读取到有效数据");
 
             var orderNos = rows.Select(x => x.OrderNo).Distinct().ToList();
             // Includes 一次性把订单项带出来（拆成两条查询后内存关联，不是 N+1）：

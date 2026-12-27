@@ -230,7 +230,11 @@ app.Use((context, next) =>
     return next();
 });
 //开启访问静态文件/wwwroot目录文件，要放在UseRouting前面
-app.UseStaticFiles();
+// 禁止浏览器对静态文件做 MIME 嗅探，避免图片/文本被按 HTML 解析（配合上传目录安全策略）
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx => ctx.Context.Response.Headers["X-Content-Type-Options"] = "nosniff"
+});
 //开启路由访问
 app.UseRouting();
 app.UseCors("Policy");//要放在app.UseEndpoints前。

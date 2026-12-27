@@ -276,15 +276,23 @@ namespace ZR.Admin.WebApi.Controllers.System
         /// <returns></returns>
         [HttpPost("importData")]
         [Consumes("multipart/form-data")]
+        [RequestSizeLimit(6 * 1024 * 1024)]
         [Log(Title = "用户导入", BusinessType = BusinessType.IMPORT, IsSaveRequestData = false, IsSaveResponseData = true)]
         [ActionPermissionFilter(Permission = "system:user:import")]
         public IActionResult ImportData(IFormFile file)
         {
+            var fileError = ValidateImportFile(file);
+            if (fileError != null) return ToResponse(ResultCode.FAIL, fileError);
+
             List<SysUser> users = new();
             using (var stream = file.OpenReadStream())
             {
-                users = stream.Query<SysUser>(startCell: "A2").ToList();
+                if (!TryReadImportRows(stream.Query<SysUser>(startCell: "A2"), out users))
+                {
+                    return ToResponse(ResultCode.FAIL, $"单次导入不能超过 {ImportMaxRows} 行");
+                }
             }
+            if (users.Count == 0) return ToResponse(ResultCode.FAIL, "未读取到有效数据");
 
             TenantService.EnsureTenantUserQuotaForAdd(App.GetCurrentTenantId(), users.Count);
 
