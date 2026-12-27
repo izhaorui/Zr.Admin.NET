@@ -217,17 +217,21 @@ namespace Infrastructure.Model
 
         /// <summary>
         /// 允许上传的扩展名白名单（含点，如 .png），不区分大小写。
-        /// 空数组表示不启用白名单，仅使用 NotAllowedExt 黑名单（保持历史行为）。
+        /// 空数组表示不启用白名单，仅使用代码内置的危险扩展名黑名单（保持历史行为）。
         /// </summary>
         public string[] AllowedExt { get; set; } = [];
+
+        /// <summary>
+        /// 额外禁止上传的扩展名（含点，如 .psd），不区分大小写。
+        /// 固定危险类型已内置在代码黑名单中，这里仅用于按需追加。
+        /// </summary>
+        public string[] NotAllowedExt { get; set; } = [];
 
         /// <summary>
         /// 是否校验文件头（魔数）与扩展名是否一致，默认开启。
         /// 用于拦截「HTML/脚本改名成 .png」这类只改扩展名的绕过方式。
         /// </summary>
         public bool CheckFileSignature { get; set; } = true;
-
-        public string[] NotAllowedExt { get; set; } = [];
 
         /// <summary>
         /// 默认存储类型：调用方未显式传 storeType 时使用（配置值写 Local / ALIYUN / S3）。

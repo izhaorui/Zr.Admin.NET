@@ -347,9 +347,10 @@ namespace ZR.ServiceCore.Services
         }
 
         /// <summary>
-        /// 代码级强制禁止的扩展名：Web 服务器 / 运行时可能当作脚本执行的后缀（webshell 常用类型）。
-        /// 与 appsettings 的 NotAllowedExt 取并集，不依赖配置——配置漏配、写错或多宿主各自维护时，
-        /// 只要有人在 wwwroot（或 nginx 的 uploads 静态目录）下落地 .php 并被 php-fpm 接管就是 RCE。
+        /// 代码级强制禁止的扩展名：Web 服务器 / 运行时可能当作脚本执行的后缀（webshell 常用类型），
+        /// 以及同源可执行/可渲染的类型。固定写在代码里，不依赖配置——配置漏配、写错或多宿主各自维护时，
+        /// 只要有人在 wwwroot（或 nginx 的 uploads 静态目录）下落地 .php 并被 php-fpm 接管就是 RCE；
+        /// html/svg/js 等落到 wwwroot 被浏览器当文档打开就是存储型 XSS。
         /// </summary>
         private static readonly HashSet<string> ForbiddenExt = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -358,15 +359,22 @@ namespace ZR.ServiceCore.Services
             ".jsp", ".jspx", ".jspf",
             ".cgi", ".pl", ".py", ".sh", ".bash", ".so", ".dll",
             ".exe", ".bat", ".cmd", ".com",
+            ".jar", ".war",
             ".cshtml", ".razor", ".htaccess", ".htpasswd",
-            // 同源可执行/可渲染的类型：落到 wwwroot 被浏览器当文档打开就是存储型 XSS
-            // （svg 可内嵌 script，html/htm/xhtml 直接执行，js/mjs 可被引用加载）。
-            // 原先只靠 appsettings 的 notAllowedExt，配置漏改或换宿主就失效，这里做成代码级硬约束。
             ".html", ".htm", ".xhtml", ".svg", ".svgz", ".js", ".mjs"
         };
 
         /// <summary>
-        /// 扩展名校验：先强制黑名单（代码级），再白名单（Upload.AllowedExt，空则不启用），最后配置黑名单。
+        /// 是否为禁止上传的危险扩展名（不区分大小写）。
+        /// </summary>
+        public static bool IsForbiddenExt(string fileExt)
+        {
+            var ext = fileExt?.Trim() ?? string.Empty;
+            return ext.Length > 0 && ForbiddenExt.Contains(ext);
+        }
+
+        /// <summary>
+        /// 扩展名校验：先强制黑名单（代码级），再白名单（Upload.AllowedExt，空则不启用）。
         /// 均不区分大小写（原先 ".php" 拦不住 ".PHP"）。
         /// 放在服务层，让本地 / OSS 两条链路以及所有调用方都受同一规则约束。
         /// </summary>
@@ -374,7 +382,7 @@ namespace ZR.ServiceCore.Services
         {
             var ext = fileExt?.Trim().ToLowerInvariant() ?? string.Empty;
 
-            if (ext.Length > 0 && IsForbiddenExt(ext))
+            if (IsForbiddenExt(ext))
             {
                 throw Reject($"上传失败，禁止上传可执行文件类型：{ext}", ext);
             }
@@ -393,13 +401,12 @@ namespace ZR.ServiceCore.Services
                 return;
             }
 
+            // 配置追加黑名单（固定危险类型已在代码级 ForbiddenExt 中）
             if (IsNotAllowedExt(ext))
             {
                 throw Reject($"上传失败，未经允许上传类型：{ext}", ext);
             }
         }
-
-        private static bool IsForbiddenExt(string ext) => ForbiddenExt.Contains(ext);
 
         private bool IsNotAllowedExt(string ext)
         {

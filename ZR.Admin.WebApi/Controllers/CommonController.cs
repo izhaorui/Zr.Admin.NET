@@ -157,10 +157,10 @@ namespace ZR.Admin.WebApi.Controllers
             string fileExt = Path.GetExtension(formFile.FileName);//文件后缀
             double fileSize = Math.Round(formFile.Length / 1024.0, 2);//文件大小KB
 
-            // 黑名单必须不区分大小写：原先 ".PHP" / ".Js" 能绕过 [".php" / ".js"] 名单（服务层还有一次同类校验兜底）
-            if (OptionsSetting.Upload.NotAllowedExt?.Contains(fileExt, StringComparer.OrdinalIgnoreCase) == true)
+            // 危险扩展名由代码级黑名单统一拦截，不区分大小写（服务层还有一次同类校验兜底）
+            if (ZR.ServiceCore.Services.SysFileService.IsForbiddenExt(fileExt))
             {
-                return ToResponse(ResultCode.CUSTOM_ERROR, "上传失败，未经允许上传类型");
+                return ToResponse(ResultCode.CUSTOM_ERROR, "上传失败，禁止上传可执行文件类型");
             }
             if (uploadDto.FileNameType == 1)
             {
