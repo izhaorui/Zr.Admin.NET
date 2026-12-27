@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using MiniExcelLibs;
 using SqlSugar;
 using ZR.Common.Security;
+using ZR.Infrastructure.Attribute;
 using ZR.Model;
 using ZR.Model.System;
 using ZR.Model.System.Dto;
@@ -276,6 +277,7 @@ namespace ZR.Admin.WebApi.Controllers.System
         /// <returns></returns>
         [HttpPost("importData")]
         [Consumes("multipart/form-data")]
+        [ImportOperation]
         [RequestSizeLimit(6 * 1024 * 1024)]
         [Log(Title = "用户导入", BusinessType = BusinessType.IMPORT, IsSaveRequestData = false, IsSaveResponseData = true)]
         [ActionPermissionFilter(Permission = "system:user:import")]

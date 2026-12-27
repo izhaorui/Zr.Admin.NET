@@ -253,6 +253,7 @@ namespace ZR.Mall.Controllers
         /// <returns></returns>
         [HttpPost("importData")]
         [Consumes("multipart/form-data")]
+        [ImportOperation]
         [RequestSizeLimit(6 * 1024 * 1024)]
         [Log(Title = "批量发货", BusinessType = BusinessType.IMPORT, IsSaveRequestData = false, IsSaveResponseData = true)]
         [ActionPermissionFilter(Permission = "oms:order:ship")]

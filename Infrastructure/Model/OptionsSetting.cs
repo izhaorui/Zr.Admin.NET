@@ -35,6 +35,10 @@ namespace Infrastructure.Model
         /// </summary>
         public SmsOptions SmsOptions { get; set; }
         /// <summary>
+        /// 数据导入全局开关（用户/多语言/文章/订单批量发货等导入接口）
+        /// </summary>
+        public ImportSettings ImportSettings { get; set; } = new();
+        /// <summary>
         /// 上传配置
         /// </summary>
         public Upload Upload { get; set; }
@@ -79,6 +83,17 @@ namespace Infrastructure.Model
         /// 工作流配置
         /// </summary>
         public WorkflowOptions Workflow { get; set; } = new WorkflowOptions();
+    }
+
+    /// <summary>
+    /// 数据导入全局开关。
+    /// </summary>
+    public class ImportSettings
+    {
+        /// <summary>
+        /// 是否允许数据导入，默认 true（保持历史行为）。关闭后所有标注 [ImportOperation] 的接口统一返回 403。
+        /// </summary>
+        public bool Enabled { get; set; } = true;
     }
 
     /// <summary>

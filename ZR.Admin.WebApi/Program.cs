@@ -255,6 +255,8 @@ app.UseMiddleware<DemoModeMiddleware>();
 app.UseMiddleware<JwtAuthMiddleware>();
 //租户套餐功能开关拦截
 app.UseMiddleware<TenantFeatureMiddleware>();
+//数据导入全局开关：ImportSettings.Enabled=false 时统一拦截标注 [ImportOperation] 的导入接口
+app.UseMiddleware<ImportOperationMiddleware>();
 // API 防重放（等保 2.0 抗重放攻击），在授权前统一校验，默认关闭（AntiReplay:Enabled）
 app.UseMiddleware<AntiReplayMiddleware>();
 app.UseAuthorization();

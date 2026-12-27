@@ -197,6 +197,7 @@ namespace ZR.Admin.WebApi.Controllers.Content
         /// </summary>
         [HttpPost("importData")]
         [Consumes("multipart/form-data")]
+        [ImportOperation]
         [RequestSizeLimit(6 * 1024 * 1024)]
         [ActionPermissionFilter(Permission = "system:article:import")]
         [Log(Title = "文章导入", BusinessType = BusinessType.IMPORT, IsSaveRequestData = false)]

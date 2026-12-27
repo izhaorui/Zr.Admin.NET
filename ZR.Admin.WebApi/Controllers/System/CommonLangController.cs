@@ -173,6 +173,7 @@ namespace ZR.Admin.WebApi.Controllers
         /// <returns></returns>
         [HttpPost("importData")]
         [Consumes("multipart/form-data")]
+        [ImportOperation]
         [RequestSizeLimit(6 * 1024 * 1024)]
         [Log(Title = "多语言设置导入", BusinessType = BusinessType.IMPORT, IsSaveRequestData = false, IsSaveResponseData = true)]
         [ActionPermissionFilter(Permission = "system:lang:import")]
